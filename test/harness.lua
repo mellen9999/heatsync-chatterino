@@ -403,6 +403,39 @@ chan.msgs[#chan.msgs + 1] = m3
 chan.appended_cb(m3, nil)
 check(#chan.replaced == 2, "render: miss path does not replace")
 
+-- the room: the streamer's own heatsync set answers a word for EVERY chatter,
+-- heatsync or not (emote law v2). a line said before the set landed repaints.
+local mroom = fake_msg("randomguy", "2002", "hello RoomPog friend")
+chan.msgs[#chan.msgs + 1] = mroom
+chan.appended_cb(mroom, nil)
+check(#chan.replaced == 2, "room: set not loaded yet, line left as text")
+local rurl = http_answer("/api/emotes/user/somechannel", { emotes = {
+    { name = "RoomPog", url = "https://cdn.heatsync.org/e/55.webp", width = 64, height = 64, zeroWidth = false },
+    { name = "RoomPog", url = "https://cdn.heatsync.org/e/56.webp", width = 64, height = 64 },
+    { name = "NsfwOne", url = "https://cdn.heatsync.org/e/57.webp", nsfw = true },
+    { name = "Upload", url = "/cdn/u/9.webp", width = 32, height = 32 },
+} })
+check(rurl ~= nil and rurl:find("platform=twitch", 1, true) ~= nil, "room: set fetched anonymously for the channel, twitch platform")
+check(LAST_REQ.headers.Authorization == nil, "room: the fetch carries no token")
+check(#chan.replaced == 3, "room: the earlier line repainted when the set landed")
+local rel = chan.replaced[3].new.init.elements
+local rpic
+for _, e in ipairs(rel) do if type(e) == "table" and e.type == "scaling-image" then rpic = e end end
+check(rpic ~= nil and rpic.images.i1.url == "https://cdn.heatsync.org/e/55.webp", "room: the first of a name is the name's")
+local mroom2 = fake_msg("randomguy", "2002", "NsfwOne Upload")
+chan.msgs[#chan.msgs + 1] = mroom2
+chan.appended_cb(mroom2, nil)
+check(#chan.replaced == 4, "room: a root-relative upload anchors on our origin and draws")
+local mroom3 = fake_msg("randomguy", "2002", "NsfwOne alone")
+chan.msgs[#chan.msgs + 1] = mroom3
+chan.appended_cb(mroom3, nil)
+check(#chan.replaced == 4, "room: a flagged emote never draws")
+local rm = require("room")
+check(rm.map("bad name!") == nil and rm.map("") == nil and rm.map(nil) == nil, "room: a bad channel name asks nothing")
+chan.replaced[3], chan.replaced[4] = nil, nil
+chan.msgs[#chan.msgs], chan.msgs[#chan.msgs - 1], chan.msgs[#chan.msgs - 2] = nil, nil, nil
+rm.clear()
+
 -- unknown sender queued → batch flush resolves → back-pass renders their emote
 local m4 = fake_msg("emily", "3003", "emilyDance party")
 chan.msgs[#chan.msgs + 1] = m4
@@ -5456,21 +5489,21 @@ do
         check(r and r.method == "POST" and r.payload:find('"emote_hash":"hashZZ"', 1, true) and r.headers.Authorization == "Bearer " .. TOKEN,
             "blocks: logged in, /hsblock also POSTs the emote's hash")
         http_answer("/api/cli/emote-blocks", { ok = true })
-        check(says("blocked 'zzHashed' locally") and says("blocked on your account too") and store.is_hash_blocked("hashZZ"), "blocks: says it synced")
+        check(says("blocked 'zzHashed' locally") and says("blocked zzHashed") and store.is_hash_blocked("hashZZ"), "blocks: says it synced")
         reset_out()
         run("/hsblock zzNoHash")
         check(says("don't know which emote 'zzNoHash'") and find_req("/api/cli/emote-blocks") == nil and not store.is_blocked("zzNoHash"), "blocks: unknown emote → nothing blocked, said out loud, no request")
         reset_out()
         run("/hsblock zzOther")
         http_error("/api/cli/emote-blocks", 500, {})
-        check(says("blocked locally only") and store.is_blocked("zzOther", "hashOTHER") and not store.is_hash_blocked("hashOTHER"), "blocks: a failed sync keeps the local block and says so")
+        check(says("couldn't block zzOther — try again") and store.is_blocked("zzOther", "hashOTHER") and not store.is_hash_blocked("hashOTHER"), "blocks: a failed sync keeps the local block and says so")
         run("/hsunblock zzOther")
         reset_out()
         run("/hsunblock zzHashed")
         local d = find_req("/api/cli/emote-blocks/hashZZ")
         check(d and d.method == "DELETE", "blocks: /hsunblock DELETEs by hash")
         http_answer("/api/cli/emote-blocks/hashZZ", { ok = true })
-        check(says("unblocked 'zzHashed'") and says("on your account too") and not store.is_hash_blocked("hashZZ") and not store.is_blocked("zzHashed"), "blocks: unblock syncs and clears")
+        check(says("unblocked zzHashed") and not store.is_hash_blocked("hashZZ") and not store.is_blocked("zzHashed"), "blocks: unblock syncs and clears")
         run("/hsunblock zzNoHash")
         clear_cli()
 
@@ -6016,6 +6049,50 @@ do
     end
     check(shared, "layout: share prints the canonical link")
     mc.unlink("layoutchan")
+end
+
+-- ===== emote notice vectors: the block / unblock words are the site's, byte for byte =====
+do
+    local notice = require("notice")
+    local f = io.open(PLUGIN .. "/test/fixtures/emote-notice.vectors.json", "r")
+    check(f ~= nil, "notice: the vendored vector file is there")
+    if f then
+        local raw = f:read("a"); f:close()
+        -- no json decoder in the harness: the file is machine-written, one word per line
+        -- and one answer per {"op","status","says"} object
+        local v = { words = {}, answers = {}, sample = {} }
+        local block = raw:match('"words": {(.-\n)  },')
+        for id, line in block:gmatch('"([%w%.]+)": "([^\n]-)",?\n') do v.words[id] = line end
+        v.sample.name, v.sample.slot = raw:match('"sample": {"name": "(.-)", "slot": (%d+)}')
+        for op, st, says in raw:gmatch('{"op":"(%w+)","status":(%d+),"says":"([%w%.]+)"}') do
+            v.answers[#v.answers + 1] = { op = op, status = tonumber(st), says = says }
+        end
+        local nwords, nvec = 0, 0
+        for id, line in pairs(v.words) do
+            nwords = nwords + 1
+            if notice.words[id] ~= line then check(false, "notice: word " .. id .. " differs from the vectors") end
+        end
+        for id in pairs(notice.words) do if v.words[id] == nil then check(false, "notice: extra word " .. id) end end
+        check(nwords >= 18, "notice: every vector word is held (" .. nwords .. ")")
+        local bad = 0
+        for _, a in ipairs(v.answers) do
+            nvec = nvec + 1
+            local want = string.gsub(string.gsub(v.words[a.says], "{name}", v.sample.name), "{slot}", v.sample.slot)
+            if notice.say(a.op, a.status, v.sample.name, v.sample.slot) ~= want then
+                bad = bad + 1
+                print("  notice vector fails: " .. a.op .. " " .. a.status)
+            end
+        end
+        check(nvec > 20 and bad == 0, "notice: every answer says its vector line (" .. nvec .. " cases)")
+        check(notice.say("block", 418, "x") == "couldn't block x — try again", "notice: an unlisted answer is the op's failed line")
+        check(notice.say("nonsense", 200, "x") == nil, "notice: an unknown op says nothing")
+    end
+    -- the account doors say the table's words, never the server's
+    local cmd_account = require("cmd_account")
+    local before = #chan.added
+    cmd_account.sync_block("somechannel", "RoomPog", "abc123")
+    -- (not logged in here: the door is shut and says nothing: no stray line)
+    check(#chan.added == before, "notice: no login, the account door says nothing extra")
 end
 
 print(failures == 0 and "\nALL PASS" or ("\n" .. failures .. " FAILURES"))

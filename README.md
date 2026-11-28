@@ -30,7 +30,7 @@ the plugin asks the chatterino binary what it can do at boot and degrades one fe
 ## features
 
 - **tab-complete** — your inventory first (usage-weighted), then the 7tv/bttv/ffz catalog. a leading `:` is optional
-- **inline emotes** — a word renders iff the *sender's* heatsync inventory has it (the extension's rule). the catalog is for completion only, never rendering. click any emote the plugin draws to insert it. twitch emotes, badges and replies pass through untouched
+- **inline emotes** — a word renders iff the channel's streamer set has it (everyone in the room sees it, heatsync or not) or the *sender's* heatsync inventory does, the room's first (the site's emote law). twitch tabs only. the catalog is for completion only, never rendering. click any emote the plugin draws to insert it. twitch emotes, badges and replies pass through untouched
 - **live sync** — add an emote on heatsync.org and it's usable here within seconds
 - **multichat** — kick and youtube chat merged into a twitch tab, tagged `[K]` / `[Y]`, with the last ~50 lines of history. auto-merges where a streamer publicly linked their accounts
 - **markers** — `>>id` threadlinks, 🔥 on heatsync users, heat bars and sub-flair badges before names, youtube name colors, mention highlights on merged lines

@@ -12,6 +12,7 @@ local modifiers = require("modifiers")
 local caps = require("caps")
 local inventory = require("inventory")
 local senders = require("senders")
+local room = require("room")
 local store = require("store")
 local ws = require("ws")
 local heat = require("heat")
@@ -336,6 +337,15 @@ end
 
 local rebuilt
 
+-- one lookup over two sets, the room's first. no copy: both stay as loaded
+local function with_room(room_map, sender_map)
+    return setmetatable({}, { __index = function(_, word)
+        local hit = room_map[word]
+        if hit ~= nil then return hit end
+        return sender_map and sender_map[word] or nil
+    end })
+end
+
 local function build_replacement(msg, sender_map, want_flame, t, heat_info, want_flair, under)
     local elems = {}
     local markers_done = false
@@ -560,6 +570,10 @@ local function do_process(ch, msg, hint)
     -- twitch login_name is already canonical-lowercase; no string.lower alloc
     local sender_map = senders.resolve(login, msg.user_id)
     if sender_map == false then sender_map = nil end
+    -- the room's set answers first (emote law: a typed word is the room's emote);
+    -- the sender's own set answers what the room doesn't hold
+    local room_map = room.map(msg.channel_name)
+    if room_map then sender_map = with_room(room_map, sender_map) end
 
     -- rebuild if the message has renderable HS content, OR the sender is a
     -- known HS user with the flame on, OR the sender has a chatterino badge,
@@ -666,6 +680,7 @@ function M.discover()
             -- for a channel that's no longer open (joined{} would grow forever)
             if M.on_channel_gone then pcall(M.on_channel_gone, "twitch", name) end
             net.log_info("rendering unhooked for #" .. name)
+            room.forget(name)
             relay_sent[name] = nil -- keep the throttle map bounded to open tabs
         end
     end
@@ -769,6 +784,30 @@ function M.backpass_all()
     for name in pairs(hooked) do M.backpass_channel(name) end
 end
 
+-- does the line say a word this set draws? (no threadlinks: those were drawn already)
+local function says_a_word_of(text, map)
+    for word in string.gmatch(text, "%S+") do
+        local rec = map[word]
+        if renderable(rec) and not store.is_blocked(word, rec.hash) then return true end
+    end
+    return false
+end
+
+-- the channel's room set just landed: rebuild its recent lines that say one of
+-- its words (nothing else is worth a replace)
+function M.backpass_room(name, map)
+    if not M.started or type(map) ~= "table" then return end
+    local h = hooked[name]
+    if not h then return end
+    pcall(function()
+        if not h.ch:is_valid() then return end
+        for _, msg in ipairs(h.ch:message_snapshot(BACKPASS_DEPTH)) do
+            local text = msg.message_text
+            if type(text) == "string" and says_a_word_of(text, map) then process(h.ch, msg, nil) end
+        end
+    end)
+end
+
 -- a channel's community-mute list just landed: collapse its muted chatters' recent lines
 function M.backpass_channel(name)
     if not M.started then return end
@@ -824,6 +863,7 @@ function M.start()
     if M.started then return end
     M.started = true
     senders.on_loaded = function(login) M.backpass(login) end
+    room.on_loaded = function(channel, map) M.backpass_room(channel, map) end
     heat.set_on_loaded(function(login) M.backpass(login) end)
     flair.set_on_loaded(function(login) M.backpass(login) end)
     images.on_loaded = function(url) M.backpass_url(url) end

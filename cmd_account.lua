@@ -6,6 +6,7 @@
 local net = require("net")
 local caps = require("caps")
 local account = require("account")
+local notice = require("notice")
 local pairing = require("pairing")
 local sync = require("account_sync")
 local inventory = require("inventory")
@@ -239,11 +240,12 @@ function M.sync_block(channel, name, hash)
     if not acct_ready() then return end
     local ctx = { channel = channel }
     account.request("Post", "/emote-blocks", { emote_hash = hash }, function(data, err, status, ebody)
+        -- 409 = the account already holds this block: it is blocked, that is the answer
         if type(data) ~= "table" and status ~= 409 then
-            return u.sysmsg(ctx, "'" .. name .. "' is blocked locally only: " .. account.explain(status, ebody, err))
+            return u.sysmsg(ctx, notice.say("block", status or 0, name))
         end
         store.add_hash_block(hash)
-        u.sysmsg(ctx, "'" .. name .. "' is blocked on your account too")
+        u.sysmsg(ctx, notice.say("block", 200, name))
     end)
 end
 
@@ -255,11 +257,10 @@ function M.sync_unblock(channel, name, was_local, hash)
     local ctx = { channel = channel }
     account.request("Delete", "/emote-blocks/" .. net.percent_encode(hash), nil, function(data, err, status, ebody)
         if type(data) ~= "table" and status ~= 404 then
-            return u.sysmsg(ctx, "'" .. name .. "' is still blocked on your account: " .. account.explain(status, ebody, err))
+            return u.sysmsg(ctx, notice.say("unblock", status or 0, name))
         end
         store.remove_hash_block(hash)
-        u.sysmsg(ctx, was_local and ("'" .. name .. "' is unblocked on your account too")
-            or ("unblocked '" .. name .. "' on your account"))
+        u.sysmsg(ctx, notice.say("unblock", 200, name))
     end)
     return not was_local
 end
