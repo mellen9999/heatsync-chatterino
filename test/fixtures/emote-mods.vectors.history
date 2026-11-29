@@ -1,0 +1,6 @@
+# every version the emote modifiers' vector file (emote-mods.vectors.json) has had, oldest first.
+# one line each: <sha256 of the file>  <date>  <what changed>. the last line is the file as it is now.
+# append a line whenever the vector file changes (tests/unit/emote-mods-vectors.test.ts fails until you do).
+# scripts/api-contract-audit.mjs reads this to judge the copy each other client holds, as it does for the emote law.
+f330c011096842815c20a64d83882f8986bf3dcf42dd728f2370f43ffa0bfe08  2026-11-23  what the words add up to; which emote a word changes
+4e05023cbf9e5fc290579e17f1d9465a12bb46d24fb5f6eae6741f60ed878286  2026-11-23  160 seeded random lines with the rule's answer (tests/unit/emote-mods-properties.test.ts is the generator)

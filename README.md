@@ -39,7 +39,7 @@ the plugin asks the chatterino binary what it can do at boot and degrades one fe
 - **right-click → heatsync** — a chatter's emotes, logs, whois; block an emote (builds with plugin context menus)
 - **optional login** — synced notes, mutes, emote blocks, mention rules, follows, pinning
 
-can't do (needs a fork): settings ui, username paints, chatterino's own emote picker, anything needing the site's cookie session. zero-width overlays render as normal images and emote modifiers (`w!`, `h!`, `ffzX`…) are named in the tooltip but not applied.
+can't do (needs a fork): settings ui, username paints, chatterino's own emote picker, anything needing the site's cookie session. zero-width overlays render as normal images (the tooltip says so) and emote modifiers (`w!`, `h!`, `ffzX`…) are read exactly as the site reads them, which emote each changes included, but named in the tooltip, not drawn: the plugin api has no layer or transform.
 
 ## commands
 

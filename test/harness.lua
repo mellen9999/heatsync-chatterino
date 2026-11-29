@@ -2786,6 +2786,129 @@ do
     check(modifiers.classify("hello") == nil and modifiers.classify("w!x") == nil and modifiers.classify("") == nil
         and modifiers.classify(string.rep("w!", 500)) == nil, "modifiers: classify rejects plain words, half-tokens, empty and oversized")
 
+    -- ===== the emote-mods vectors: the law's rows, vendored (test/fixtures/emote-mods.vectors.json) =====
+    -- `words`: what modifier words add up to / which words are no modifier at all;
+    -- `lines`: which emote each modifier word changes, here read back off the real render path
+    do
+        local json = dofile(PLUGIN .. "/test/json.lua")
+        local f = io.open(PLUGIN .. "/test/fixtures/emote-mods.vectors.json", "r")
+        check(f ~= nil, "mods vectors: the vendored vector file is there")
+        local raw = f and f:read("a"); if f then f:close() end
+        local V = raw and json.decode(raw) or { words = {}, lines = {} }
+        check(#V.words >= 40 and #V.lines >= 40, "mods vectors: enough rows to mean something (" .. #V.words .. " words, " .. #V.lines .. " lines)")
+        -- drift: byte-equal to the site's file when the checkout is reachable
+        local site
+        for _, d in pairs({ host_os.getenv("HS_SITE_DIR"), PLUGIN .. "/../../../heatsync", PLUGIN .. "/../../heatsync", PLUGIN .. "/../heatsync" }) do
+            local sf = io.open(d .. "/shared/emote-mods.vectors.json", "r")
+            if sf then site = sf:read("a"); sf:close(); break end
+        end
+        if site then check(site == raw, "mods vectors: the vendored file is the site's file, byte for byte (re-vendor shared/emote-mods.vectors.json + .history)")
+        else print("SKIP mods vectors: site shared/emote-mods.vectors.json not found (set HS_SITE_DIR) - drift guard NOT run") end
+
+        -- words
+        local badw = 0
+        for _, row in ipairs(V.words) do
+            local mods, hue, all_mod, any = {}, nil, true, false
+            for w in row.words:gmatch("[^ ]+") do
+                any = true
+                local c = modifiers.classify(w)
+                if c then
+                    for _, m in ipairs(c.mods) do mods[#mods + 1] = m end
+                    if c.hue ~= nil then hue = c.hue end
+                else all_mod = false end
+            end
+            local ok_row
+            if row.plain then ok_row = any and not (all_mod and (#mods > 0 or hue ~= nil))
+            else
+                local r = modifiers.compose(mods, hue)
+                ok_row = all_mod and r.sx == row.sx and r.sy == row.sy and r.turn == row.turn
+                    and (r.hue == nil and row.hue == json.null or r.hue == row.hue)
+                    and table.concat(r.paint, ",") == table.concat(row.paint, ",")
+            end
+            if not ok_row then badw = badw + 1; print("  mods vector fails (words): " .. row.words) end
+        end
+        check(badw == 0, "mods vectors: every words row adds up (" .. #V.words .. " rows)")
+
+        -- lines
+        local function line_msg(login, words, per_word)
+            local m = fake_msg(login, "9191", "x")
+            local els = { { type = "timestamp", flags = 0 },
+                { type = "text", words = { login .. ":" }, color = "#ff0000", flags = c2.MessageElementFlag.Username, trailing_space = true } }
+            if per_word then for _, w in ipairs(words) do els[#els + 1] = fake_text_el({ w }) end
+            else els[#els + 1] = fake_text_el(words) end
+            m.elements = function() return els end
+            m.message_text = table.concat(words, " ")
+            return m
+        end
+        local function drawn(login, words, per_word)
+            local before = #chan.replaced
+            local m = line_msg(login, words, per_word)
+            chan.msgs[#chan.msgs + 1] = m
+            chan.appended_cb(m, nil)
+            if #chan.replaced == before then return words end -- no emote on the line: nothing rebuilt
+            local out = {}
+            for _, e in ipairs(chan.replaced[#chan.replaced].new.init.elements) do
+                if e.type == "scaling-image" then out[#out + 1] = "[" .. e.tooltip .. "]"
+                elseif e.type == "text" and e.text then for w in e.text:gmatch("%S+") do out[#out + 1] = w end
+                elseif e.type == "text" and e.words then for _, w in ipairs(e.words) do out[#out + 1] = w end end
+            end
+            if out[1] == login .. ":" then table.remove(out, 1) end -- the username
+            return out
+        end
+        local badl = 0
+        for n, row in ipairs(V.lines) do
+            local login = "modvec" .. n -- each row its own sender: its room's emotes are the row's emotes
+            for _, e in ipairs(row.emotes) do
+                senders.feed_broadcast(login, e, { url = "https://cdn.7tv.app/emote/" .. e .. "/1x.webp", width = 32, height = 32,
+                    zero_width = e:sub(-1) == "0" })
+            end
+            local all, words, idx = {}, {}, {}
+            for w in (row.line .. " "):gmatch("(.-) ") do all[#all + 1] = w end
+            for i, w in ipairs(all) do if w ~= "" then words[#words + 1] = w; idx[#words] = i end end
+            local emote = {}
+            for _, e in ipairs(row.emotes) do emote[e] = true end
+            local want = {}
+            for k, v in pairs(row.want) do want[tonumber(k) + 1] = v + 1 end
+            -- the oracle on its own
+            local got = modifiers.bind(all, function(i) return emote[all[i]] == true end)
+            local same = true
+            for k, v in pairs(want) do if got[k] ~= v then same = false end end
+            for k, v in pairs(got) do if want[k] ~= v then same = false end end
+            -- the render path: what it should draw, from the law's answer
+            local mods_of, tint_of = {}, {}
+            for mi = 1, #all do
+                local ei = want[mi]
+                local c = ei and modifiers.classify(all[mi])
+                if not ei then goto skip end
+                mods_of[ei] = mods_of[ei] or {}
+                for _, m in ipairs(c.mods) do table.insert(mods_of[ei], m) end
+                for _, w in ipairs(c.words) do if w:sub(1, 2) == "c!" and #w > 2 then tint_of[ei] = modifiers.tint_text(w) end end
+                ::skip::
+            end
+            local expect = {}
+            for i, w in ipairs(all) do
+                if w ~= "" and not want[i] then
+                    if emote[w] then
+                        local base = w .. " · heatsync" .. (w:sub(-1) == "0" and modifiers.describe({ "zeroWidth" }) or "")
+                        local ms = {}
+                        for _, m in ipairs(mods_of[i] or {}) do if not (m == "zeroWidth" and w:sub(-1) == "0") then ms[#ms + 1] = m end end
+                        expect[#expect + 1] = "[" .. base .. modifiers.describe(ms, tint_of[i]) .. "]"
+                    else expect[#expect + 1] = w end
+                end
+            end
+            for _, per_word in ipairs({ true, false }) do
+                local seq = drawn(login, words, per_word)
+                if table.concat(seq, "|") ~= table.concat(expect, "|") then
+                    same = false
+                    print("  mods vector render (" .. (per_word and "per word" or "one element") .. "): " .. row.line)
+                    print("    want " .. table.concat(expect, "|")); print("    got  " .. table.concat(seq, "|"))
+                end
+            end
+            if not same then badl = badl + 1; print("  mods vector fails (lines): " .. row.name .. ": " .. row.line) end
+        end
+        check(badl == 0, "mods vectors: every line binds the law's emote, oracle and render path (" .. #V.lines .. " rows)")
+    end
+
     -- cross-repo twin: the token table must equal the site's HS_MOD_TOKENS
     local function site_file()
         local dirs = { host_os.getenv("HS_SITE_DIR"), PLUGIN .. "/../../../heatsync", PLUGIN .. "/../../heatsync", PLUGIN .. "/../heatsync" }

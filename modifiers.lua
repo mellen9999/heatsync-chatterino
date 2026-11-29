@@ -1,7 +1,8 @@
 -- emote modifier tokens ("w!", "h!", "ffzX", "c!#ff8700", chains like "w!h!ffzX").
--- on heatsync.org and in the extension a token placed after an emote attaches to
--- it (wide, flipped, tinted...). the plugin cannot transform images, so render.lua
--- consumes the token and names the effects in the emote's tooltip instead.
+-- the law (site shared/emote-mods.vectors.json, vendored in test/fixtures) says which
+-- emote a token changes (side/bind) and what the words add up to (compose). the plugin
+-- api has no transform, so render.lua reads the line exactly as the law does, consumes
+-- the token and names the effects in the emote's tooltip: same meaning, not drawn.
 --
 -- TOKENS mirrors HS_MOD_TOKENS in the site's client/utils/hs-modifiers.js (the
 -- harness diffs the two when the site checkout is reachable). classify() mirrors
@@ -87,6 +88,65 @@ function M.classify(word)
     end
     if #mods == 0 and hue == nil then return nil end
     return { mods = mods, hue = hue, words = words }
+end
+
+local FX = { -- effect name -> { sx, sy, turn (quarter turns cw), paint }, as the site's HS_FX
+    wide = { 2, 1 }, tall = { 1, 2 }, flipH = { -1, 1 }, flipV = { 1, -1 },
+    rotateL = { 1, 1, 3 }, rotateR = { 1, 1, 1 },
+    cursed = { 1, 1, 0, "cursed" }, hyper = { 1, 1, 0, "hyper" }, party = { 1, 1, 0, "party" },
+}
+local MAX_SCALE = 4
+
+-- what a list of effect names (and a hue) add up to: the stretch (a minus = mirrored,
+-- clamped to 4), quarter turns clockwise, the colour looks in order, the tint
+function M.compose(mods, hue)
+    local sx, sy, turn, paint = 1, 1, 0, {}
+    for _, m in ipairs(mods) do
+        local fx = FX[m]
+        if fx then
+            sx, sy, turn = sx * fx[1], sy * fx[2], turn + (fx[3] or 0)
+            if fx[4] then paint[#paint + 1] = fx[4] end
+        end
+    end
+    sx = math.min(math.max(sx, -MAX_SCALE), MAX_SCALE)
+    sy = math.min(math.max(sy, -MAX_SCALE), MAX_SCALE)
+    return { sx = sx, sy = sy, turn = turn % 4, hue = hue, paint = paint }
+end
+
+-- which emote a modifier word changes: "next", "last" or nil (stays as typed).
+-- a bttv-shaped word ("w!", a tint, a chain led by one) goes forward first, an
+-- ffz-shaped one ("ffzX") back first; the other side is the fallback.
+-- emote_next() answers whether an emote follows with only modifiers between.
+function M.side(word, has_last, emote_next)
+    local forward
+    if word:sub(2, 2) == "!" then forward = emote_next() else forward = not has_last and emote_next() end
+    if forward then return "next" end
+    return has_last and "last" or nil
+end
+
+-- a whole line at once (the law's oracle; render.lua does the same word by word):
+-- words in order, is_emote(i) → modifier word index → emote index
+function M.bind(words, is_emote)
+    local out = {}
+    local last = 0
+    for i, w in ipairs(words) do
+        if w == "" then -- two spaces are no word
+        elseif not M.classify(w) then
+            last = is_emote(i) and i or 0
+        else
+            local nxt = 0
+            local function ahead()
+                for j = i + 1, #words do
+                    if words[j] ~= "" and not M.classify(words[j]) then nxt = is_emote(j) and j or 0; break end
+                end
+                return nxt > 0
+            end
+            local side = M.side(w, last > 0, ahead)
+            if side then out[i] = side == "last" and last or nxt
+            else last = is_emote(i) and i or 0 end
+        end
+    end
+    return out
 end
 
 -- tooltip suffix for a list of classified results' effects, e.g. " · wide · flipH · tint #ff8700"

@@ -139,18 +139,22 @@ end
 -- multichat's MAX_EMOTE_TOKENS. over budget → the word stays plain text.
 local MAX_RENDER_TOKENS = 50
 
--- modifier tokens ("w!", "ffzX", "c!#ff8700") fold into the tooltip of the heatsync
--- emote THIS PASS drew; the image itself can't be transformed. state rides on
--- `budget` for the whole message because chatterino splits twitch text per word:
---   budget.last    the emote we just drew (postfix: "KEKW w!"); cleared by any other word/element
---   budget.pending a prefix token held for the next emote ("w! KEKW"); if that next
---                  word isn't an emote we draw it is emitted back as ordinary text
+-- modifier tokens ("w!", "ffzX", "c!#ff8700") are read as the law reads them (site
+-- shared/emote-mods.vectors.json, run by the harness): which emote a token changes depends
+-- on the word AFTER it too, so a modifier word is held until the next non-modifier word.
+-- the image itself can't be transformed, so the token is consumed and its effects fold
+-- into the tooltip of the heatsync emote THIS PASS drew. state rides on `budget` for the
+-- whole message because chatterino splits twitch text per word:
+--   budget.last   the emote we just drew; cleared by any other word/element
+--   budget.holds  modifier words not placed yet, in order; placed by settle() at the next
+--                 non-modifier word, non-text element or the end of the message. a word the
+--                 law leaves unbound is emitted as what it is (its emote, or plain text)
 -- a token next to anything we did not draw is never touched.
 local MAX_MOD_NAMES = 12 -- per emote; further tokens are still consumed, just not listed
 
 local function attach_mods(entry, cls, word_tokens)
     for _, m in ipairs(cls.mods) do
-        if #entry.mods < MAX_MOD_NAMES then entry.mods[#entry.mods + 1] = m end
+        if #entry.mods < MAX_MOD_NAMES and not (m == "zeroWidth" and entry.zw) then entry.mods[#entry.mods + 1] = m end
     end
     if cls.hue ~= nil then
         for _, w in ipairs(word_tokens) do
@@ -160,14 +164,58 @@ local function attach_mods(entry, cls, word_tokens)
     entry.el.tooltip = entry.base .. modifiers.describe(entry.mods, entry.tint)
 end
 
--- emit a held prefix token back as the plain text it was (nothing is lost)
-local function release_pending(elems, budget)
-    local pend = budget.pending
-    if not pend then return end
-    budget.pending = nil
-    local init = { type = "text", text = pend.word, color = pend.src.color, style = pend.src.style }
-    if pend.src.flags then init.flags = pend.src.flags end
+local function emit_text(elems, word, src)
+    local init = { type = "text", text = word, color = src.color, style = src.style }
+    if src.flags then init.flags = src.flags end
     table.insert(elems, init)
+end
+
+-- the element for one heatsync emote word; the caller has flushed the pending text run
+local function draw_emote(elems, budget, word, set, emote)
+    budget.n = budget.n + 1
+    local img = {
+        type = "scaling-image",
+        images = set,
+        flags = c2.MessageElementFlag.EmoteImage,
+        tooltip = word .. " · heatsync",
+        -- left-click any emote WE render → paste it into your input (like
+        -- the /hsfind picker + how 7tv/bttv work in-browser). only emotes
+        -- the plugin draws get this; chatterino owns clicks on emotes it
+        -- renders natively (the plugin API can't override those).
+        link = { type = c2.LinkType.InsertText, value = word .. " " },
+    }
+    -- the law stacks a zero-width emote on the one before it; a plugin element can't
+    -- layer, so it draws inline (the law's own alone-on-a-line reading) and says so
+    local zw = emote ~= nil and emote.zw == true
+    if zw then img.tooltip = img.tooltip .. modifiers.describe({ "zeroWidth" }) end
+    table.insert(elems, img)
+    return { el = img, base = img.tooltip, mods = {}, zw = zw }
+end
+
+-- place every held modifier word given whether the word after them is a drawn emote
+-- (modifiers.side: each word's own direction first, the other side as the fallback).
+-- returns the held words that change that next emote, for the caller to attach
+local function settle(elems, budget, next_is_emote)
+    local holds = budget.holds
+    if not holds then return nil end
+    budget.holds = nil
+    local forward
+    local function ahead() return next_is_emote end
+    for _, h in ipairs(holds) do
+        local side = modifiers.side(h.word, budget.last ~= nil, ahead)
+        if side == "next" then
+            forward = forward or {}
+            forward[#forward + 1] = h
+        elseif side == "last" then
+            attach_mods(budget.last, h.cls, h.cls.words)
+        elseif h.set and budget.n < MAX_RENDER_TOKENS then
+            budget.last = draw_emote(elems, budget, h.word, h.set, h.emote)
+        else
+            emit_text(elems, h.word, h.src)
+            budget.last = nil
+        end
+    end
+    return forward
 end
 
 local function rebuild_text_element(elems, el, sender_map, budget, t)
@@ -198,55 +246,31 @@ local function rebuild_text_element(elems, el, sender_map, budget, t)
         -- the 1x line height would mis-scale it — a 128-tall record rendered a 32px
         -- image at ~7px, i.e. invisible. renderable() guarantees emote.h > 0.
         local over_budget = budget.n >= MAX_RENDER_TOKENS
-        if over_budget and budget.pending then flush_run(elems, run, src); release_pending(elems, budget) end
         -- is_blocked only when the word is actually a renderable emote — a plain
         -- word (the majority) skips the lookup via short-circuit.
+        -- for_hs_emote scales the ACTUAL 1x image by height: the stored dims are
+        -- the emote's NATIVE size (e.g. 128x128) but the url is the cdn's 1x tier
+        -- (served <=32px tall), so both the stored width AND a stored height above
+        -- the 1x line height would mis-scale it — a 128-tall record rendered a 32px
+        -- image at ~7px, i.e. invisible. renderable() guarantees emote.h > 0.
         local set = not over_budget and renderable(emote, t) and not store.is_blocked(word, emote.hash)
             and hs_imageset(emote.url, emote.h) or nil
-        local cls = nil
-        if not set and (budget.last or not over_budget) then cls = modifiers.classify(word) end
-        if cls and budget.last then
-            -- postfix: attaches to the emote we just drew, the word itself is dropped
-            attach_mods(budget.last, cls, cls.words)
-        elseif cls and not over_budget then
-            -- prefix: hold for the next word; consecutive tokens merge into one hold
-            if budget.pending then
-                budget.pending.word = budget.pending.word .. " " .. word
-                for _, m in ipairs(cls.mods) do table.insert(budget.pending.cls.mods, m) end
-                if cls.hue ~= nil then budget.pending.cls.hue = cls.hue end
-                for _, w in ipairs(cls.words) do table.insert(budget.pending.cls.words, w) end
-            else
-                flush_run(elems, run, src)
-                budget.pending = { word = word, cls = cls, src = src }
-            end
-        elseif set then
-            budget.n = budget.n + 1
+        local cls = (budget.holds or budget.last or not over_budget) and modifiers.classify(word) or nil
+        if cls then
+            -- a modifier word (even one that is also an emote name) waits for the word after it
             flush_run(elems, run, src)
-            local img = {
-                type = "scaling-image",
-                images = set,
-                flags = c2.MessageElementFlag.EmoteImage,
-                tooltip = word .. " · heatsync",
-                -- left-click any emote WE render → paste it into your input (like
-                -- the /hsfind picker + how 7tv/bttv work in-browser). only emotes
-                -- the plugin draws get this; chatterino owns clicks on emotes it
-                -- renders natively (the plugin API can't override those).
-                link = { type = c2.LinkType.InsertText, value = word .. " " },
-            }
-            table.insert(elems, img)
-            local entry = { el = img, base = img.tooltip, mods = {} }
-            if budget.pending then
-                attach_mods(entry, budget.pending.cls, budget.pending.cls.words)
-                budget.pending = nil
-            end
+            budget.holds = budget.holds or {}
+            table.insert(budget.holds, { word = word, cls = cls, src = src, set = set, emote = emote })
+        elseif set then
+            local forward = settle(elems, budget, true)
+            flush_run(elems, run, src)
+            local entry = draw_emote(elems, budget, word, set, emote)
+            for _, h in ipairs(forward or {}) do attach_mods(entry, h.cls, h.cls.words) end
             budget.last = entry
         else
             local tid = not over_budget and thread_id(word)
+            settle(elems, budget, false)
             budget.last = nil
-            if budget.pending then
-                flush_run(elems, run, src)
-                release_pending(elems, budget)
-            end
             if tid then
                 budget.n = budget.n + 1
                 flush_run(elems, run, src)
@@ -371,8 +395,8 @@ local function build_replacement(msg, sender_map, want_flame, t, heat_info, want
             rebuild_text_element(elems, el, sender_map, budget, t)
         else
             -- a non-text element ends any modifier adjacency (and returns a held prefix token)
+            settle(elems, budget, false)
             budget.last = nil
-            release_pending(elems, budget)
             if markers_done and (ty == "scaling-image" or ty == "text") and is_under_el(el) then budget.has_img = true end
             -- pass the object through; chatterino clones it (twitch emotes,
             -- badges, timestamps, mentions, reply curves stay verbatim)
@@ -380,7 +404,7 @@ local function build_replacement(msg, sender_map, want_flame, t, heat_info, want
         end
         ::continue::
     end
-    release_pending(elems, budget)
+    settle(elems, budget, false)
     -- fallback: no username element detected → markers at the very start
     if not markers_done then
         local pre = {}
