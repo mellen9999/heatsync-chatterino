@@ -6218,5 +6218,116 @@ do
     check(#chan.added == before, "notice: no login, the account door says nothing extra")
 end
 
+-- ===== cmd_system: the toggles, /hslive, /hspin, /hsflame, /hsstatus, /hshelp, /hsdump, /hsclear =====
+do
+    local store = require("store")
+    local out = {}
+    local function mk_ctx(words, with_msg)
+        out = {}
+        local ch = { add_system_message = function(_, m) out[#out + 1] = m end, add_message = function() end,
+            get_name = function() return "somechannel" end, last_message = function() return with_msg end }
+        return { words = words, channel = ch }
+    end
+    local function say(...) commands[(...)](mk_ctx({ ... })) return table.concat(out, "\n") end
+    local function has(txt, frag) return txt:find(frag, 1, true) ~= nil end
+
+    -- the eight on/off toggles share one shape: ON / OFF / "is <state> · /cmd on|off · what"
+    local toggles = {
+        { "/hsheat", "heat bars", store.heat_enabled, store.set_heat },
+        { "/hsflair", "sub flair", store.flair_enabled, store.set_flair },
+        { "/hscolors", "name colors", store.colors_enabled, store.set_colors },
+        { "/hsbackfill", "history backfill", store.backfill_enabled, store.set_backfill },
+        { "/hsmentions", "mention highlights", store.mentions_enabled, store.set_mentions },
+        { "/hspreviews", "link previews", store.previews_enabled, store.set_previews },
+        { "/hsmutes", "community mutes", store.mutes_enabled, store.set_mutes },
+        { "/hsimages", "inline images", store.images_enabled, store.set_images },
+    }
+    for _, t in ipairs(toggles) do
+        local cmd, label, get, set = t[1], t[2], t[3], t[4]
+        local was = get()
+        local txt = say(cmd, "off")
+        check(get() == false and has(txt, label .. " OFF"), "cmd_system: " .. cmd .. " off switches it off and says so")
+        txt = say(cmd)
+        check(has(txt, label .. " is off") and has(txt, cmd .. " on|off"), "cmd_system: bare " .. cmd .. " reports off + the usage")
+        txt = say(cmd, "on")
+        check(get() == true and has(txt, label .. " ON — "), "cmd_system: " .. cmd .. " on switches it on and says what it does")
+        txt = say(cmd)
+        check(has(txt, label .. " is on"), "cmd_system: bare " .. cmd .. " reports on")
+        txt = say(cmd, "maybe")
+        check(get() == true and has(txt, label .. " is on"), "cmd_system: " .. cmd .. " with a junk argument changes nothing, reports")
+        set(was)
+    end
+
+    -- /hslive
+    local live_was = store.live_enabled()
+    local txt = say("/hslive", "off")
+    check(store.live_enabled() == false and has(txt, "live-status OFF"), "cmd_system: /hslive off")
+    txt = say("/hslive")
+    check(has(txt, "live-status is off") and has(txt, "/hslive on|off"), "cmd_system: bare /hslive reports off")
+    txt = say("/hslive", "on")
+    check(store.live_enabled() == true and has(txt, "live-status ON"), "cmd_system: /hslive on")
+    store.set_live(live_was)
+
+    -- /hspin
+    local pin_was = store.pin_enabled()
+    txt = say("/hspin", "off")
+    check(store.pin_enabled() == false and has(txt, "pinned message OFF"), "cmd_system: /hspin off")
+    txt = say("/hspin")
+    check(has(txt, "pinned message is off") and has(txt, "/hspin clear"), "cmd_system: bare /hspin reports off and names clear")
+    txt = say("/hspin", "on")
+    check(store.pin_enabled() == true and has(txt, "pinned message ON"), "cmd_system: /hspin on")
+    txt = say("/hspin", "clear")
+    check(#out >= 1, "cmd_system: /hspin clear always answers (login or not)")
+    store.set_pin(pin_was)
+
+    -- /hsflame
+    local flame_was = store.flame_enabled()
+    txt = say("/hsflame", "off")
+    check(store.flame_enabled() == false and has(txt, "marker off"), "cmd_system: /hsflame off")
+    txt = say("/hsflame")
+    check(has(txt, "marker is off") and has(txt, "/hsflame on|off"), "cmd_system: bare /hsflame reports off")
+    txt = say("/hsflame", "on")
+    check(store.flame_enabled() == true and has(txt, "marker on"), "cmd_system: /hsflame on")
+    store.set_flame(flame_was)
+
+    -- /hsstatus: the build line, the socket, rendering, and every toggle's own state
+    txt = say("/hsstatus")
+    check(has(txt, "t2 · timers:true ws-api:true images:true windows:true"), "cmd_system: /hsstatus names the tier and what the build can do")
+    check(has(txt, "ws ") and has(txt, "(anonymous)") and has(txt, "multichat: "), "cmd_system: /hsstatus reports the socket and multichat")
+    check(has(txt, "rendering: ") and has(txt, "messages enriched"), "cmd_system: /hsstatus reports rendering on a t2 build")
+    local heat_was = store.heat_enabled()
+    store.set_heat(false)
+    check(has(say("/hsstatus"), "heat bars: off (/hsheat on|off)"), "cmd_system: /hsstatus follows a toggle")
+    store.set_heat(true)
+    check(has(say("/hsstatus"), "heat bars: on (/hsheat on|off)"), "cmd_system: /hsstatus follows a toggle back")
+    store.set_heat(heat_was)
+    check(has(txt, "gifs: /hsgif") and has(txt, "inline images: ") and has(txt, "community mutes: ") and has(txt, "link previews: "),
+        "cmd_system: /hsstatus lists gifs, previews, mutes, images")
+
+    -- /hshelp: every command it names exists, and a t2 build gets no "needs a nightly" note
+    txt = say("/hshelp")
+    local missing = {}
+    for cmd in txt:gmatch("(/hs%a+)") do
+        if commands[cmd] == nil then missing[#missing + 1] = cmd end
+    end
+    check(#missing == 0, "cmd_system: /hshelp names only registered commands" .. (#missing > 0 and (" (missing " .. table.concat(missing, ",") .. ")") or ""))
+    check(has(txt, "build t2") and not has(txt, "need a nightly build"), "cmd_system: /hshelp on t2 carries no nightly note")
+
+    -- /hsdump: nothing to dump vs a real message (element types land in the log)
+    txt = say("/hsdump")
+    check(has(txt, "no messages in this channel"), "cmd_system: /hsdump with no message says so")
+    local dm = fake_msg("dumpuser", "7070", "one two")
+    local nlog = #log_lines
+    commands["/hsdump"](mk_ctx({ "/hsdump" }, dm))
+    check(has(table.concat(out, "\n"), "last message dumped to log (3 elements)"), "cmd_system: /hsdump counts the elements it dumped")
+    local dumped = false
+    for i = nlog + 1, #log_lines do if log_lines[i]:find("dump: id=", 1, true) then dumped = true end end
+    check(dumped, "cmd_system: /hsdump writes the message to the log")
+
+    -- /hsclear says what it emptied (last: later blocks do not depend on the caches)
+    txt = say("/hsclear")
+    check(has(txt, "caches cleared") and has(txt, "sender") and has(txt, "mute"), "cmd_system: /hsclear names the caches it cleared")
+end
+
 print(failures == 0 and "\nALL PASS" or ("\n" .. failures .. " FAILURES"))
 host_os.exit(failures == 0 and 0 or 1)
