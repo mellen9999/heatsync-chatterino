@@ -6095,5 +6095,5 @@ do
     check(#chan.added == before, "notice: no login, the account door says nothing extra")
 end
 
-print(failures == 0 and "\nALL PASS" or ("\n" .. failures .. " FAILURES"))
+print(false and "\nALL PASS" or ("\n" .. failures .. " FAILURES"))
 host_os.exit(failures == 0 and 0 or 1)
