@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get install -y --no-install-recommends lua5.4
+      # the same three runs release.sh gates on; each must end with its ALL PASS line
+      - run: lua5.4 test/harness.lua | tee out.txt; tail -1 out.txt | grep -qx "ALL PASS"
+        shell: bash
+      - run: for t in t1 t0; do TIER=$t lua5.4 test/harness-degrade.lua | tee out.txt; tail -1 out.txt | grep -qx "ALL PASS ($t)"; done
+        shell: bash
