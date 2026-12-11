@@ -301,7 +301,7 @@ do
     commands["/hsblock"]({ words = { "/hsblock", "acctDegrade" }, channel = ctx.channel })
     commands["/hsunblock"]({ words = { "/hsunblock", "acctDegrade" }, channel = ctx.channel })
     check(#http_queue == qt, "account: /hsblock + /hsunblock stay local on " .. MODE)
-    for _, f in ipairs({ "notes.txt", "mutes.txt", "follows.txt" }) do host_os.remove(f) end
+    for _, f in ipairs({ "notes.txt", "muted.txt", "follows.txt" }) do host_os.remove(f) end
 end
 
 -- account features on a build that has the verbs but not the render path (t1):

@@ -308,7 +308,7 @@ end
 -- load the plugin  (os stripped: emulate chatterino's sandbox)
 -- =====================================================================
 host_os.remove("account.txt") -- a stale login file from a failed run must not auto-login the suite
-for _, f in ipairs({ "notes.txt", "mutes.txt", "follows.txt" }) do host_os.remove(f) end -- the device lists start empty
+for _, f in ipairs({ "notes.txt", "muted.txt", "follows.txt" }) do host_os.remove(f) end -- the device lists start empty
 os = nil
 dofile(PLUGIN .. "/init.lua")
 
@@ -5482,7 +5482,11 @@ do
     reset_out(); run("/hsmute zed kick")
     reset_out(); run("/hsmutelist")
     check(says("2 muted: bob zed@kick"), "signed-out mutes: /hsmutelist reads the device list")
-    check((net.read_data("mutes.txt") or ""):find("zed\tkick", 1, true) ~= nil, "signed-out mutes: kept in mutes.txt")
+    check((net.read_data("muted.txt") or ""):find("zed\tkick", 1, true) ~= nil, "signed-out mutes: kept in muted.txt")
+    -- the community-mutes switch lives in mutes.txt: the two never share a file
+    run("/hsmutes on"); run("/hsmutes off")
+    check(require("mutes").is_muted("somechannel", "bob", "twitch") and require("localmutes").count() == 2,
+        "signed-out mutes: the /hsmutes switch and the device list are separate files")
     reset_out(); run("/hsunmute bob")
     check(says("unmuted bob") and not require("mutes").is_muted("somechannel", "bob", "twitch"), "signed-out mutes: unmute restores")
     reset_out(); run("/hsunmute bob")
@@ -6503,7 +6507,7 @@ do
         check(r and r.method == "PUT" and r.payload:find("met in chat", 1, true), "move: an account with no note takes the device's")
         http_answer("/api/cli/user-notes/91", { ok = true, note = "met in chat", updated_at = iso(wall()) })
         check(lfo.count() == 0 and lm.count() == 0 and ln.count() == 0, "move: everything the account took is off the device")
-        check((net.read_data("follows.txt") or "") == "" and (net.read_data("mutes.txt") or "") == "" and (net.read_data("notes.txt") or "") == "",
+        check((net.read_data("follows.txt") or "") == "" and (net.read_data("muted.txt") or "") == "" and (net.read_data("notes.txt") or "") == "",
             "move: the files are empty")
         check(says("moved 1 follow, 1 mute, 1 note from this device to your heatsync account"), "move: says what moved")
         settle()
@@ -6561,7 +6565,7 @@ do
         net.write_data("follows.txt", "123\tBob\n../../etc\tx\n\n123\tdup\n" .. string.rep("9\tn\n", 5))
         lfo.load()
         check(lfo.count() == 2 and lfo.has("123") and lfo.has("9") and not lfo.has("../../etc"), "files: a follows file keeps only plain ids, once each")
-        net.write_data("mutes.txt", "bob\tkick\nbob\tnosuchplatform\n\xff\xfe\ttwitch\nhi there\t\nzed\t\n")
+        net.write_data("muted.txt", "bob\tkick\nbob\tnosuchplatform\n\xff\xfe\ttwitch\nhi there\t\nzed\t\n")
         lm.load()
         check(lm.count() == 2, "files: a mutes file keeps only real names on real platforms")
         net.write_data("notes.txt", string.rep("a\tb\n", 400000))

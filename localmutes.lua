@@ -1,4 +1,4 @@
--- who you muted, kept on this device (mutes.txt) while you're signed out of heatsync: their lines
+-- who you muted, kept on this device (muted.txt) while you're signed out of heatsync: their lines
 -- collapse the way an account mute does (mutes.set_local). logged in, a mute lives on your account
 -- and anything left here is moved up at login (account_sync.move_local), then it's the account's.
 local lf = require("localfile")
@@ -6,7 +6,7 @@ local mutes = require("mutes")
 
 local M = {}
 
-local FILE = "mutes.txt" -- "name<TAB>platform" per line; platform empty = everywhere
+local FILE = "muted.txt" -- "name<TAB>platform" per line; platform empty = everywhere
 local MAX = 500
 local PLATFORMS = { twitch = true, kick = true, youtube = true }
 
