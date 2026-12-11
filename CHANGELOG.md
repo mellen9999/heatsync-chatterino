@@ -9,6 +9,10 @@ what changed in each release, newest first. every dated `## x.y.z` heading has a
 - `/hsnote`, `/hsmute` / `/hsunmute` / `/hsmutelist` and `/hsfollow` / `/hsunfollow` work without a heatsync login: they're kept on this device (a follow by the id the site's public lookup gives), a muted chatter's lines collapse, the card shows your note and follow. logging in moves them to your account, one at a time, and says how many moved. logged in with heatsync out of reach, a note or mute waits on the device and moves up later
 - a line from someone signed out of heatsync draws the emotes they picked, and they wear the flame like any heatsync user (their invisible ticket is looked up on heatsync.org; nothing about you is sent)
 
+### changed
+
+- the emote law moves to the site's v7: a platform's emote you can't use (a click on someone else's twitch emote) is text on your own line, as the platform sends it
+
 ## 1.19.0 - 2026-12-11
 
 ### new

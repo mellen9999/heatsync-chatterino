@@ -191,7 +191,7 @@ local function run(check, plugin, host_os)
         return utf8.offset(text, cp + 1) - 1
     end
 
-    -- ===== emote law v6 =====
+    -- ===== emote law v7 =====
     do
         local file = load("emote-law")
         local KNOWN = {

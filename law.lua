@@ -1,5 +1,5 @@
 -- the emote law: the one answer to "which emote is this word". a port of the site's
--- shared/emote-law.ts (version 6), proven by its vectors (test/fixtures/emote-law.vectors.json,
+-- shared/emote-law.ts (version 7), proven by its vectors (test/fixtures/emote-law.vectors.json,
 -- run by test/vectors.lua). the prose is docs/emote-law.md on the site.
 --
 --   READ    what a word draws on a line          read_word / read_line
@@ -22,7 +22,7 @@
 -- case setting does not exist in chatterino, so this only ever narrows a fold, never widens it.
 local seasons = require("seasons")
 
-local M = { VERSION = 6 }
+local M = { VERSION = 7 }
 
 local BUCKET_EXACT, BUCKET_PREFIX, BUCKET_BOUNDARY, BUCKET_SUBSTRING, BUCKET_NONE = 0, 1, 2, 3, 4
 M.BUCKET_NONE = BUCKET_NONE
@@ -270,6 +270,9 @@ end
 
 -- ----- SEND (one word) -----
 
+-- a platform's own emote: only the platform can show it, and only to someone it lets use it
+local PLATFORM_PROVIDERS = { twitch = true, kick = true, youtube = true }
+
 -- the platform will mark this one itself (it needs no ref): the tile mark reads this
 -- ctx = { room, own, globals, picks, fold }; a hit { emote, from, overlay, key }
 function M.send_word(word, ctx)
@@ -280,6 +283,9 @@ function M.send_word(word, ctx)
         local nat = room and not stripped and ctx.own.native[room.platform] and ctx.own.native[room.platform][w] or nil
         if nat and auto then return { emote = nat, from = "native" } end
         local e = pick(ctx.picks, w, f)
+        -- a platform's emote you cannot use is no pick, whatever put it in the draft (a click on someone
+        -- else's twitch emote): the platform sends that word as text, and so does your own line
+        if e and PLATFORM_PROVIDERS[e.provider] and not (nat and same_picture(e, nat)) then e = nil end
         if e then return { emote = e, from = "pick" } end
         if nat then return { emote = nat, from = "native" } end
         e = pick(ctx.own.personal, w, f)
