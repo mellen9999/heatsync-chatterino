@@ -107,10 +107,18 @@ function M.account_count()
     return n
 end
 
+-- the mutes you made on this device (localmutes.lua, /hsmute while signed out of heatsync): the
+-- same bucket shape, applied the same way, whether or not you're logged in
+local local_set = nil
+
+function M.set_local(set)
+    local_set = type(set) == "table" and set or nil
+end
+
 -- needs render's replace_message (t2). community mutes are opt-in (/hsmutes);
--- account mutes apply whenever you're logged in and have some.
+-- your own mutes (account or device) apply whenever you have some.
 function M.enabled()
-    return caps.tier == 2 and (store.mutes_enabled() or account_set ~= nil)
+    return caps.tier == 2 and (store.mutes_enabled() or account_set ~= nil or local_set ~= nil)
 end
 
 local function in_set(set, login, platform)
@@ -126,6 +134,7 @@ function M.is_muted(channel, login, platform)
     if login == senders.own_login then return false end
     login = string.lower(login)
     if account_set and in_set(account_set, login, platform) then return true end
+    if local_set and in_set(local_set, login, platform) then return true end
     if not store.mutes_enabled() then return false end
     local set = cache:resolve(channel)
     if not set then return false end

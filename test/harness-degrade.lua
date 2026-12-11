@@ -263,7 +263,8 @@ end
 
 
 -- the opt-in login needs timers + get/post/put/delete: this stripped api has only
--- Get, so every account command explains itself and nothing is ever requested
+-- Get, so logging in and pinning explain themselves, and notes, mutes and follows work on
+-- this device: nothing is ever sent to the account, only the public lookup a follow names
 do
     local account = require("account")
     local qn = #http_queue
@@ -274,22 +275,33 @@ do
         local words = { line[1] }
         for i = 2, #line do words[i] = line[i] end
         local ok = pcall(commands[line[1]], { words = words, channel = ctx.channel })
-        check(ok and (#added > hb or line[1] == "/hslogout"), "account: " .. line[1] .. " answers without throwing on " .. MODE)
+        check(ok and (#added > hb or line[1] == "/hslogout" or line[1] == "/hsfollow"), "account: " .. line[1] .. " answers without throwing on " .. MODE)
     end
-    check(#http_queue == qn, "account: nothing is requested on " .. MODE)
-    commands["/hsnote"]({ words = { "/hsnote", "bob", "hi" }, channel = ctx.channel })
-    check(tostring(added[#added]):find("can't log in to heatsync", 1, true) ~= nil, "account: says the build can't log in, in plain words")
+    local sent = false
+    for i = qn + 1, #http_queue do
+        if http_queue[i].url:find("/api/cli/", 1, true) then sent = true end
+    end
+    check(not sent, "account: nothing goes to the account api on " .. MODE)
+    commands["/hsnote"]({ words = { "/hsnote", "bob" }, channel = ctx.channel })
+    check(tostring(added[#added]):find("note on bob: hi", 1, true) ~= nil, "account: a note is kept on this device on " .. MODE)
+    commands["/hsmute"]({ words = { "/hsmute", "zed" }, channel = ctx.channel })
+    check(tostring(added[#added]):find("on this device", 1, true) ~= nil and tostring(added[#added]):find("can't collapse lines yet", 1, true) ~= nil,
+        "account: a mute is kept on this device and says this build can't collapse yet on " .. MODE)
+    commands["/hspin"]({ words = { "/hspin", "clear" }, channel = ctx.channel })
+    check(tostring(added[#added]):find("can't log in to heatsync", 1, true) ~= nil, "account: pinning says the build can't log in, in plain words")
     commands["/hsstatus"](ctx)
     local blob = {}
     for _, m in ipairs(added) do if type(m) == "string" then blob[#blob + 1] = m end end
     check(table.concat(blob, "\n"):find("account: unavailable on this build", 1, true) ~= nil, "account: /hsstatus reports it unavailable on " .. MODE)
     -- sync + tick are inert, never throw
     local sync = require("account_sync")
-    check(pcall(sync.tick) and pcall(account.tick) and #http_queue == qn, "account: the background tick is a no-op on " .. MODE)
+    local qt = #http_queue
+    check(pcall(sync.tick) and pcall(account.tick) and #http_queue == qt, "account: the background tick is a no-op on " .. MODE)
     -- hash blocks still hide nothing without a login; /hsblock stays local
     commands["/hsblock"]({ words = { "/hsblock", "acctDegrade" }, channel = ctx.channel })
     commands["/hsunblock"]({ words = { "/hsunblock", "acctDegrade" }, channel = ctx.channel })
-    check(#http_queue == qn, "account: /hsblock + /hsunblock stay local on " .. MODE)
+    check(#http_queue == qt, "account: /hsblock + /hsunblock stay local on " .. MODE)
+    for _, f in ipairs({ "notes.txt", "mutes.txt", "follows.txt" }) do host_os.remove(f) end
 end
 
 -- account features on a build that has the verbs but not the render path (t1):

@@ -13,6 +13,10 @@ local mutes = require("mutes")
 local store = require("store")
 local mention = require("mention")
 local nopings = require("nopings")
+local userid = require("userid")
+local localnotes = require("localnotes")
+local localmutes = require("localmutes")
+local localfollows = require("localfollows")
 
 local M = {}
 
@@ -77,6 +81,11 @@ end
 -- a mute/unmute just succeeded: show it now, the pull confirms it
 function M.mute_changed()
     M.pull_mutes(true)
+end
+
+-- the device's own mute list changed (localmutes.lua): collapse / restore the open channels' lines now
+function M.local_mutes_changed()
+    if M.on_mutes_changed then pcall(M.on_mutes_changed) end
 end
 
 -- ----- emote blocks -----
@@ -188,6 +197,107 @@ function M.set_following(id, on)
     following.ids[id] = on and true or nil
 end
 
+-- ----- the move: what was kept on this device while signed out goes to the account -----
+-- follows, mutes and notes, one request at a time, at most MOVE_BATCH entries a run (the rest wait for
+-- the next beat). an entry leaves the device only once the account holds it (or never can: a 400). a
+-- note never overwrites one the account already has. a hiccup keeps the entry; two in a row, a 401 or
+-- a 429 ends the run. what the device still holds keeps working in the meantime.
+local MOVE_BATCH = 25
+local moving = false
+local skipped = {} -- note login -> true: heatsync doesn't know them (yet); not asked again this session
+
+-- what an answer means for the entry that asked: leave | keep | stop (the terminal client's `verdict`)
+local function verdict(status)
+    if status == 200 or status == 409 or status == 400 or status == 404 then return "leave" end
+    if status == 429 or status == 401 then return "stop" end
+    return "keep"
+end
+
+local function answer(data, status)
+    if type(data) == "table" then return "leave" end
+    return verdict(status)
+end
+
+local MOVERS = {
+    follow = function(e, step)
+        account.request("Post", "/follow/" .. net.percent_encode(e.id), {}, function(data, _, status)
+            step(answer(data, status), function() localfollows.remove(e.id) end)
+        end)
+    end,
+    mute = function(e, step)
+        account.request("Post", "/mutes", { username = e.name, platform = e.platform }, function(data, _, status)
+            step(answer(data, status), function() localmutes.remove(e.name, e.platform) end)
+        end)
+    end,
+    note = function(e, step)
+        userid.resolve(e.login, function(id, why)
+            if not id then
+                if why == "unknown" then skipped[e.login] = true; return step("skip") end
+                return step("keep")
+            end
+            local path = "/user-notes/" .. string.format("%d", id)
+            local function gone() localnotes.forget(e.login) end
+            account.request("Get", path, nil, function(data, _, status)
+                if type(data) ~= "table" then return step(status == 404 and "skip" or verdict(status)) end
+                local theirs = net.safe_text(data.note, localnotes.NOTE_MAX)
+                if theirs and theirs ~= "" then return step("leave", gone) end -- the account's own note stands
+                account.request("Put", path, { note = e.text }, function(d2, _, st2)
+                    step(answer(d2, st2), gone)
+                end)
+            end)
+        end)
+    end,
+}
+
+local function plural(n, word) return tostring(n) .. " " .. word .. (n == 1 and "" or "s") end
+
+function M.move_local()
+    if moving or not account.logged_in() or not account.has_scope("account") then return end
+    local work = {}
+    for _, e in ipairs(localfollows.list()) do work[#work + 1] = { kind = "follow", e = e } end
+    for _, e in ipairs(localmutes.list()) do work[#work + 1] = { kind = "mute", e = e } end
+    for _, n in ipairs(localnotes.list()) do
+        if not skipped[n.login] then work[#work + 1] = { kind = "note", e = n } end
+    end
+    if #work == 0 then return end
+    moving = true
+    local moved = { follow = 0, mute = 0, note = 0 }
+    local i, fails = 0, 0
+    local function finish()
+        moving = false
+        local parts = {}
+        for _, k in ipairs({ "follow", "mute", "note" }) do
+            if moved[k] > 0 then parts[#parts + 1] = plural(moved[k], k) end
+        end
+        if #parts > 0 then
+            pcall(require("cmdutil").notify, "moved " .. table.concat(parts, ", ") .. " from this device to your heatsync account")
+        end
+        if moved.mute > 0 then M.pull_mutes(true) end
+    end
+    local function nxt()
+        i = i + 1
+        if i > #work or i > MOVE_BATCH or not account.logged_in() then return finish() end
+        local w = work[i]
+        MOVERS[w.kind](w.e, function(res, drop)
+            if res == "stop" then return finish() end
+            if res == "leave" then
+                fails = 0
+                if drop then drop() end
+                moved[w.kind] = moved[w.kind] + 1
+            elseif res == "keep" then
+                fails = fails + 1
+                if fails >= 2 then return finish() end
+            end
+            nxt()
+        end)
+    end
+    local ok, err = pcall(nxt)
+    if not ok then
+        moving = false
+        net.log_warn("moving device lists failed: " .. tostring(err))
+    end
+end
+
 -- ----- orchestration -----
 function M.pull_all(force)
     if pulling or not account.logged_in() or not account.has_scope("account") then return end
@@ -204,6 +314,7 @@ end
 function M.tick()
     pcall(account.tick)
     M.pull_all(false)
+    M.move_local()
 end
 
 function M.clear()
@@ -223,7 +334,7 @@ function M.summary()
         (counts.regex_skipped > 0 and (" (" .. tostring(counts.regex_skipped) .. " regex skipped)") or "")
 end
 
-account.on_login(function() told_scope = false; M.pull_all(true) end)
+account.on_login(function() told_scope = false; M.pull_all(true); M.move_local() end)
 account.on_logout(M.clear)
 
 return M

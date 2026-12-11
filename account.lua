@@ -239,8 +239,10 @@ function M.request(verb, path, body, cb)
     end)
 end
 
--- gate for the account-scoped commands. says why and returns false when it can't.
-function M.require_scope(ctx, scope)
+-- gate for the commands that truly need a heatsync identity. says why and returns false when it can't.
+-- `what` names the feature and `why` what heatsync has to know about you for it, so the line is
+-- "<what> needs a heatsync login: <why> · /hslogin"
+function M.require_scope(ctx, scope, what, why)
     local n = M.take_notice()
     if n then u.sysmsg(ctx, n) end
     if not caps.account then
@@ -248,7 +250,7 @@ function M.require_scope(ctx, scope)
         return false
     end
     if not st then
-        u.sysmsg(ctx, "log in first: /hslogin")
+        u.sysmsg(ctx, (what or "that") .. " needs a heatsync login" .. (why and (": " .. why) or "") .. " · /hslogin")
         return false
     end
     if scope and not M.has_scope(scope) then

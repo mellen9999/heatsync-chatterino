@@ -308,6 +308,7 @@ end
 -- load the plugin  (os stripped: emulate chatterino's sandbox)
 -- =====================================================================
 host_os.remove("account.txt") -- a stale login file from a failed run must not auto-login the suite
+for _, f in ipairs({ "notes.txt", "mutes.txt", "follows.txt" }) do host_os.remove(f) end -- the device lists start empty
 os = nil
 dofile(PLUGIN .. "/init.lua")
 
@@ -2609,6 +2610,12 @@ do
     check(ws_escapes == 0, "fuzz: 1000 malformed ws frames (4 seeds) — nothing escaped the dispatch guards")
     check(cmd_escapes == 0, "fuzz: 1000 command calls with random args (4 seeds) — no uncaught error" ..
         (first_crash and (" (" .. first_crash .. ")") or ""))
+    do -- the fuzz filed notes, mutes and follows on this device: later sections start clean
+        local lm, ln, lfo = require("localmutes"), require("localnotes"), require("localfollows")
+        for _, e in ipairs(lm.list()) do lm.remove(e.name, e.platform) end
+        for _, e in ipairs(ln.list()) do ln.forget(e.login) end
+        for _, e in ipairs(lfo.list()) do lfo.remove(e.id) end
+    end
     -- a fuzzed "server:shutdown" may have genuinely abandoned rsock (gen bump,
     -- same as the real client) and queued a reconnect up to 60s out — settle
     -- that before any later test assumes sockets[#sockets] is the live socket.
@@ -5450,16 +5457,68 @@ do
         return false
     end
 
-    -- ---- logged out: every command points at /hslogin, nothing is sent ----
+    -- ---- logged out: notes, mutes and follows work on this device; only pinning needs a login ----
     check(not account.logged_in() and caps.account == true, "account: logged out at boot, build can log in")
     local before = #all_reqs
-    for _, line in ipairs({ "/hsnote bob hi", "/hsnote bob", "/hsmute bob", "/hsunmute bob", "/hsmutelist",
-        "/hsfollow bob", "/hsunfollow bob", "/hspin clear" }) do
-        reset_out()
-        run(line)
-        check(says("log in first: /hslogin"), "account/logged-out: " .. line .. " says 'log in first: /hslogin'")
+    reset_out(); run("/hsnote bob")
+    check(says("no note on bob yet"), "signed-out notes: none yet says so")
+    reset_out(); run("/hsnote bob likes cats")
+    check(says("note on bob saved on this device") and says("/hslogin"), "signed-out notes: saved on this device, says what logging in adds")
+    reset_out(); run("/hsnote bob")
+    check(says("note on bob: likes cats"), "signed-out notes: shown back")
+    check(require("localnotes").get("bob") == "likes cats" and (net.read_data("notes.txt") or ""):find("bob\tlikes cats", 1, true) ~= nil,
+        "signed-out notes: kept in notes.txt")
+    reset_out(); run("/hsnote mellen hi")
+    check(says("not yourself"), "signed-out notes: no note on yourself")
+    reset_out(); run("/hsnote bob -")
+    check(says("note on bob cleared") and require("localnotes").get("bob") == nil, "signed-out notes: '-' clears")
+    reset_out(); run("/hsmute bob")
+    check(says("muted bob everywhere on this device") and says("/hslogin"), "signed-out mutes: kept on this device")
+    check(require("mutes").is_muted("somechannel", "bob", "twitch") and require("mutes").enabled(),
+        "signed-out mutes: the muted chatter collapses, with community mutes off")
+    check(not require("mutes").is_muted("somechannel", "alice", "twitch"), "signed-out mutes: others untouched")
+    reset_out(); run("/hsmute bob")
+    check(says("already muted bob"), "signed-out mutes: a repeat says so")
+    reset_out(); run("/hsmute zed kick")
+    reset_out(); run("/hsmutelist")
+    check(says("2 muted: bob zed@kick"), "signed-out mutes: /hsmutelist reads the device list")
+    check((net.read_data("mutes.txt") or ""):find("zed\tkick", 1, true) ~= nil, "signed-out mutes: kept in mutes.txt")
+    reset_out(); run("/hsunmute bob")
+    check(says("unmuted bob") and not require("mutes").is_muted("somechannel", "bob", "twitch"), "signed-out mutes: unmute restores")
+    reset_out(); run("/hsunmute bob")
+    check(says("bob wasn't muted"), "signed-out mutes: unmute of nobody says so")
+    reset_out(); run("/hsunmute zed kick"); reset_out(); run("/hsmutelist")
+    check(says("nobody muted") and not require("mutes").enabled(), "signed-out mutes: empty again, mutes off again")
+    reset_out(); run("/hsfollow bob")
+    http_answer("/api/lookup/twitch/bob", { userId = "123", displayName = "Bob" })
+    check(says("following bob on this device") and says("/hslogin") and require("localfollows").has("123"),
+        "signed-out follows: kept on this device by the lookup's id")
+    check(LAST_REQ.headers.Authorization == nil, "signed-out follows: the lookup carries no token")
+    reset_out(); run("/hsfollow bob")
+    http_answer("/api/lookup/twitch/bob", { userId = "123", displayName = "Bob" })
+    check(says("already following bob"), "signed-out follows: a repeat says so")
+    reset_out(); run("/hsfollow nobodyhome")
+    http_error("/api/lookup/twitch/nobodyhome", 404, { error = "User not found" })
+    check(says("couldn't find 'nobodyhome'"), "signed-out follows: an unknown name says so")
+    reset_out(); run("/hsfollow flaky")
+    http_error("/api/lookup/twitch/flaky", 503, {})
+    check(says("couldn't reach heatsync"), "signed-out follows: a lookup failure says to try again")
+    reset_out(); run("/hsunfollow bob")
+    check(says("unfollowed bob") and not require("localfollows").has("123") and (net.read_data("follows.txt") or "") == "",
+        "signed-out follows: unfollow takes it off the device")
+    reset_out(); run("/hsunfollow bob")
+    check(says("not following bob on this device"), "signed-out follows: unfollow of nobody says so")
+    reset_out(); run("/hsfollow bad!name")
+    check(says("usage: /hsfollow"), "signed-out follows: a bad name shows usage")
+    reset_out(); run("/hspin clear")
+    check(says("clearing a pin needs a heatsync login") and says("you moderate it") and says("/hslogin"),
+        "signed-out pin: says what needs a login and why")
+    local sent = false
+    for i = before + 1, #all_reqs do
+        if all_reqs[i].url:find("/api/cli/", 1, true) or all_reqs[i].headers.Authorization then sent = true end
     end
-    check(#all_reqs == before, "account/logged-out: no request went out for any of them")
+    check(not sent, "signed-out: nothing went to the account api")
+    before = #all_reqs
     do -- /hsblock stays exactly local
         reset_out()
         require("senders").feed_broadcast("acctowner", "acctLocalOnly", { url = "https://cdn.heatsync.org/e/al.webp", height = 32, hash = "acctlh1" })
@@ -6161,8 +6220,8 @@ do
         check(not account.logged_in() and n == 1, "401: logged out, the token cleared, told exactly once")
         check((net.read_data("account.txt") or "") == "", "401: the data file is wiped")
         reset_out()
-        run("/hsnote bob x")
-        check(says("log in first: /hslogin"), "401: afterwards commands say to log in first")
+        run("/hspin clear")
+        check(says("needs a heatsync login") and says("/hslogin"), "401: afterwards what needs a login says so")
         check(mutes.account_count() == 0 and mention.rule_count() == 0 and not store.is_hash_blocked("hashZZ"), "401: synced state is dropped")
     end
 
@@ -6386,6 +6445,129 @@ do
         c2.HTTPMethod.Put = saved
         check(got3 == "unsupported method", "fuzz: a build without the verb answers 'unsupported method', no throw")
         logged_out()
+    end
+
+    -- ---- the device lists: the move at login, the offline fallbacks, the card, hostile files ----
+    do
+        local lm, ln, lfo = require("localmutes"), require("localnotes"), require("localfollows")
+        local sync = require("account_sync")
+        local function offline(pat) -- the request dies with no status at all (no network)
+            for i, r in ipairs(http_queue) do
+                if r.url:find(pat, 1, true) then
+                    table.remove(http_queue, i)
+                    r.err({ error = function() return "no route" end, data = function() return "" end, status = function() error("none") end })
+                    return true
+                end
+            end
+            return false
+        end
+        local function wipe()
+            for _, e in ipairs(lm.list()) do lm.remove(e.name, e.platform) end
+            for _, e in ipairs(ln.list()) do ln.forget(e.login) end
+            for _, e in ipairs(lfo.list()) do lfo.remove(e.id) end
+        end
+        logged_out(); wipe(); settle()
+
+        -- the card, signed out: your note and whether you follow them, from the device
+        ln.put("bob", "likes cats"); lfo.add("123", "Bob")
+        reset_out()
+        require("cmd_account").card_extras(ch, "bob", 123, false)
+        check(says("note: likes cats") and says("following bob"), "card/signed-out: the device's note and follow show")
+        reset_out()
+        require("cmd_account").card_extras(ch, "carol", 124, false)
+        check(says("not following carol") and not says("note:"), "card/signed-out: a stranger shows not following")
+        wipe()
+
+        -- the move: a follow, a mute and a note kept signed out go to the account at login, one at a time
+        run("/hsfollow carl"); http_answer("/api/lookup/twitch/carl", { userId = "555", displayName = "Carl" })
+        run("/hsmute dave kick"); run("/hsnote erin met in chat")
+        check(lfo.count() == 1 and lm.count() == 1 and ln.count() == 1, "move: the device holds one of each before login")
+        run("/hslogin", true)
+        http_answer("/api/cli/pair/start", { device_code = "dev-code-1", user_code = "ABCD-EFGH", verification_uri = "https://heatsync.org/cli", expires_in = 300, interval = 3 })
+        advance(3100)
+        http_answer("/api/cli/pair/poll", { status = "approved", token = TOKEN, expires_at = iso(wall() + 30 * DAY), scopes = { "account", "chat" } })
+        http_answer("/api/cli/me", { user = { id = 5, username = "mellen", display_name = "Mellen" } })
+        settle()
+        local r = find_req("/api/cli/follow/555")
+        check(r and r.method == "POST" and r.headers.Authorization == "Bearer " .. TOKEN, "move: the follow is POSTed to the account first")
+        check(find_req("/api/cli/mutes") == nil or find_req("/api/cli/mutes").method ~= "POST", "move: one at a time (the mute waits for the follow)")
+        http_answer("/api/cli/follow/555", { ok = true })
+        r = find_req("/api/cli/mutes")
+        check(r and r.method == "POST" and r.payload:find('"username":"dave"', 1, true) and r.payload:find('"platform":"kick"', 1, true), "move: then the mute")
+        http_answer("/api/cli/mutes", { ok = true })
+        http_answer("/api/profile/erin", { profile = { id = 91 } })
+        r = find_req("/api/cli/user-notes/91")
+        check(r and r.method == "GET", "move: then the note, after asking whether the account has one")
+        http_answer("/api/cli/user-notes/91", { note = "", updated_at = iso(wall()) })
+        r = find_req("/api/cli/user-notes/91")
+        check(r and r.method == "PUT" and r.payload:find("met in chat", 1, true), "move: an account with no note takes the device's")
+        http_answer("/api/cli/user-notes/91", { ok = true, note = "met in chat", updated_at = iso(wall()) })
+        check(lfo.count() == 0 and lm.count() == 0 and ln.count() == 0, "move: everything the account took is off the device")
+        check((net.read_data("follows.txt") or "") == "" and (net.read_data("mutes.txt") or "") == "" and (net.read_data("notes.txt") or "") == "",
+            "move: the files are empty")
+        check(says("moved 1 follow, 1 mute, 1 note from this device to your heatsync account"), "move: says what moved")
+        settle()
+
+        -- an account that already has a note on them keeps it; the device's copy is dropped, not pushed
+        logged_out(); wipe(); ln.put("frank", "mine")
+        pair_login()
+        http_answer("/api/profile/frank", { profile = { id = 92 } })
+        http_answer("/api/cli/user-notes/92", { note = "theirs", updated_at = iso(wall()) })
+        check(find_req("/api/cli/user-notes/92") == nil and ln.count() == 0, "move: an existing account note is never overwritten")
+
+        -- a hiccup keeps the entry; two in a row end the run
+        logged_out(); wipe()
+        for _, id in ipairs({ "a1", "a2", "a3" }) do lfo.add(id, id) end
+        pair_login()
+        check(find_req("/api/cli/follow/a1") ~= nil, "move: starts with the first follow")
+        http_error("/api/cli/follow/a1", 500, {})
+        http_error("/api/cli/follow/a2", 500, {})
+        check(find_req("/api/cli/follow/a3") == nil and lfo.count() == 3, "move: two failures in a row end the run and keep every entry")
+        -- a 400 can never work: off the list. a 429 ends the run.
+        wipe(); for _, id in ipairs({ "b1", "b2" }) do lfo.add(id, id) end
+        sync.move_local()
+        http_error("/api/cli/follow/b1", 400, {})
+        http_error("/api/cli/follow/b2", 429, { error_code = "rate_limited" })
+        check(not lfo.has("b1") and lfo.has("b2"), "move: a 400 is dropped, a 429 is kept for later")
+
+        -- a person heatsync doesn't know: the note stays here and is not asked about again this session
+        logged_out(); wipe(); ln.put("ghosty", "who")
+        pair_login()
+        http_answer("/api/profile/ghosty", { profile = { id = "kick_1", is_shadow = true } })
+        check(ln.count() == 1, "move: a note on someone heatsync doesn't know stays on the device")
+        sync.move_local()
+        check(find_req("/api/profile/ghosty") == nil, "move: ...and is not asked about again this session")
+
+        -- logged in but heatsync unreachable: the mute and the note wait on the device
+        wipe()
+        reset_out(); run("/hsmute gina", true)
+        check(offline("/api/cli/mutes"), "offline: the mute is tried on the account first")
+        check(says("muted gina everywhere on this device") and says("moves to your account when it can") and lm.count() == 1,
+            "offline: a mute made while heatsync is unreachable waits on the device")
+        reset_out(); run("/hsnote hank met raid", true)
+        http_answer("/api/profile/hank", { profile = { id = 93 } })
+        check(offline("/api/cli/user-notes/93"), "offline: the note is tried on the account first")
+        check(says("note on hank saved on this device") and ln.get("hank") == "met raid", "offline: a note made while heatsync is unreachable waits on the device")
+        reset_out(); run("/hsmute gina", true)
+        http_answer("/api/cli/mutes", { ok = true })
+        check(lm.count() == 0, "online: an account mute takes the device's copy with it")
+        wipe(); settle()
+
+        -- hostile files read as fewer rows, never as an error
+        net.write_data("notes.txt", string.rep("x\ty\n", 10) .. "ok1\tfine\n" .. "bad name\tnope\n" .. "ok2\ta\tb\x01c\n" .. string.rep("z", 100) .. "\tq\n")
+        ln.load()
+        check(ln.get("ok1") == "fine" and ln.get("ok2") ~= nil and ln.get("bad name") == nil and ln.count() <= 12, "files: a notes file with junk rows keeps the good ones")
+        check(not ln.get("ok2"):find("[%c]"), "files: control bytes in a note are scrubbed")
+        net.write_data("follows.txt", "123\tBob\n../../etc\tx\n\n123\tdup\n" .. string.rep("9\tn\n", 5))
+        lfo.load()
+        check(lfo.count() == 2 and lfo.has("123") and lfo.has("9") and not lfo.has("../../etc"), "files: a follows file keeps only plain ids, once each")
+        net.write_data("mutes.txt", "bob\tkick\nbob\tnosuchplatform\n\xff\xfe\ttwitch\nhi there\t\nzed\t\n")
+        lm.load()
+        check(lm.count() == 2, "files: a mutes file keeps only real names on real platforms")
+        net.write_data("notes.txt", string.rep("a\tb\n", 400000))
+        ln.load()
+        check(ln.count() == 0, "files: an oversized file is not ours and reads as empty")
+        wipe(); logged_out(); settle()
     end
 
     -- ---- wiring + privacy: every authed request went to /api/cli only ----

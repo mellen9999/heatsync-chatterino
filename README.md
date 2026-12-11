@@ -27,13 +27,14 @@ the plugin asks your chatterino build what it can do and degrades one feature at
 - `/hschat <query>` — find a message in a channel's chat history
 - `/hscard <user>` — a chatter's heatsync card
 - `/hshot` — the hottest live streams
+- `/hsnote`, `/hsmute`, `/hsfollow` — notes, mutes and follows, kept on this device
 - `/hslogin` — log in (below)
 
 `/hshelp` lists every command and toggle. a toggle on its own (like `/hsimages`) says what it does and whether it's on.
 
 ## log in (optional)
 
-everything works without an account. logging in adds notes, mutes, emote blocks, follows and pinning that follow you between clients.
+everything works without an account. your notes (`/hsnote`), mutes (`/hsmute`) and follows (`/hsfollow`) are kept on this device. logging in moves them to your heatsync account, so they follow you to the site, the extension, the desktop app and the terminal. it also adds emote blocks that sync, and pinning a message in a channel you moderate (heatsync has to know who you are to check that).
 
 1. type `/hslogin` — it prints a code and a link
 2. open the link, sign in, enter the code, approve
@@ -44,6 +45,7 @@ everything works without an account. logging in adds notes, mutes, emote blocks,
 ## privacy
 
 - logged out, the plugin is anonymous. to sync your emotes it sends your twitch login; with `archive` on (the default, `/hsarchive off` to stop) it sends the name of the public channel you're watching. never message text, whispers or dms
+- `/hsfollow` sends the name you typed to heatsync's public lookup (no token); notes, mutes and follows are otherwise files in the plugin's data folder and go nowhere until you log in
 - opt-in features (inline images, link previews, community mutes) send only what they need, and only once you turn them on. no telemetry
 - the login token is sent only to heatsync.org and stored as plain text in the plugin's data folder, like any chat client's token — treat it like a saved password
 

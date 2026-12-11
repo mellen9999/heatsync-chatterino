@@ -1,8 +1,11 @@
--- the opt-in account commands: /hslogin /hslogout /hsnote /hsmute /hsunmute
--- /hsmutelist /hsfollow /hsunfollow, plus the helpers other commands call (emote
--- block sync, the card's note + following lines, pinning). every one is a thin
--- layer over account.request — the token never appears here. not logged in:
--- every command says "log in first: /hslogin" and does nothing else.
+-- the account commands: /hslogin /hslogout /hsnote /hsmute /hsunmute /hsmutelist
+-- /hsfollow /hsunfollow, plus the helpers other commands call (emote block sync,
+-- the card's note + following lines, pinning). every one that touches the account
+-- is a thin layer over account.request — the token never appears here.
+--
+-- signed out of heatsync, notes, mutes and follows still work: they are kept on this
+-- device (localnotes / localmutes / localfollows) and move to the account at login
+-- (account_sync.move_local). only pinning needs an identity, and says why.
 local net = require("net")
 local caps = require("caps")
 local account = require("account")
@@ -13,16 +16,32 @@ local inventory = require("inventory")
 local senders = require("senders")
 local store = require("store")
 local nopings = require("nopings")
+local userid = require("userid")
+local localnotes = require("localnotes")
+local localmutes = require("localmutes")
+local localfollows = require("localfollows")
 local u = require("cmdutil")
 
 local M = {}
 
 local NOTE_MAX = 2000 -- the extension's own cap
-local USER_TTL_S = 600
-local USER_CACHE_MAX = 100
 
-local function need(ctx)
-    return account.require_scope(ctx, "account")
+-- logged in with a token that can reach your account (notes, mutes, follows live there then)
+local function on_account()
+    return account.logged_in() and account.has_scope("account") and caps.account == true
+end
+
+-- logged in, but this token can't reach the account yet: the device list still works, and says so
+local function login_hint()
+    if account.logged_in() and not on_account() and caps.account then
+        return " · this login can't reach your account yet: run /hslogin again and tick 'account'"
+    end
+    return ""
+end
+
+-- what only a heatsync identity can do: says what, and why
+local function need(ctx, what, why)
+    return account.require_scope(ctx, "account", what, why)
 end
 
 -- ----- login / logout -----
@@ -38,31 +57,15 @@ local function logout(ctx)
 end
 
 -- ----- user → heatsync id (public profile lookup) -----
-local users = {}   -- login -> { id, ts }
-local users_n = 0
-
 local function resolve_user(ctx, login, cb)
-    local hit = users[login]
-    if hit and (net.now() - hit.ts) < USER_TTL_S then return cb(hit.id) end
-    net.get_json(net.ORIGIN .. "/api/profile/" .. net.percent_encode(login) .. "?platform=twitch", 8000,
-        function(payload, err, status)
-            local p = type(payload) == "table" and payload.profile or nil
-            local id = type(p) == "table" and tonumber(p.id) or nil
-            if not id or id ~= id or id <= 0 or math.floor(id) ~= id or p.is_shadow == true
-                or p.is_shadow_profile == true then
-                if p == nil and status ~= 404 and err then
-                    u.sysmsg(ctx, "couldn't reach heatsync: try again")
-                else
-                    u.sysmsg(ctx, "heatsync doesn't know '" .. login .. "' yet")
-                end
-                return
-            end
-            id = math.floor(id)
-            if users_n >= USER_CACHE_MAX then users, users_n = {}, 0 end
-            if users[login] == nil then users_n = users_n + 1 end
-            users[login] = { id = id, ts = net.now() }
-            cb(id)
-        end)
+    userid.resolve(login, function(id, why)
+        if id then return cb(id) end
+        if why == "offline" then
+            u.sysmsg(ctx, "couldn't reach heatsync: try again")
+        else
+            u.sysmsg(ctx, "heatsync doesn't know '" .. login .. "' yet")
+        end
+    end)
 end
 
 local function valid_user(ctx, user, usage)
@@ -74,38 +77,76 @@ local function valid_user(ctx, user, usage)
 end
 
 -- ----- notes -----
+-- a note is kept on this device while you're signed out, and on your account when you're logged in
+-- (any left on the device are moved up at login). showing one reads the account's first, then the device's.
+local function say_note(ctx, login, note)
+    u.sysmsg(ctx, "note on " .. login .. ": " .. note)
+end
+
+local function no_note(ctx, login)
+    u.sysmsg(ctx, "no note on " .. login .. " yet · /hsnote " .. login .. " <text> to add one")
+end
+
+local keep_note_here -- below
+
 local function show_note(ctx, login, id)
+    local mine = localnotes.get(login)
     account.request("Get", "/user-notes/" .. id, nil, function(data, err, status, ebody)
         if type(data) ~= "table" then
+            if mine then return say_note(ctx, login, mine) end
             return u.sysmsg(ctx, account.explain(status, ebody, err, { [404] = "heatsync doesn't know '" .. login .. "' yet" }))
         end
         local note = net.safe_text(data.note, NOTE_MAX)
         if note and note ~= "" then
-            u.sysmsg(ctx, "note on " .. login .. ": " .. note)
+            say_note(ctx, login, note)
+        elseif mine then
+            say_note(ctx, login, mine)
         else
-            u.sysmsg(ctx, "no note on " .. login .. " yet · /hsnote " .. login .. " <text> to add one")
+            no_note(ctx, login)
         end
     end)
 end
 
+-- file `text` on the account ("" clears it). a device copy is dropped once the account holds the answer;
+-- when heatsync can't be reached the note is kept on the device and moves up when it can
 local function put_note(ctx, login, id, text)
     account.request("Put", "/user-notes/" .. id, { note = text }, function(data, err, status, ebody)
         if type(data) ~= "table" then
+            if status == nil and err ~= "unsupported method" then return keep_note_here(ctx, login, text) end
             return u.sysmsg(ctx, account.explain(status, ebody, err, {
                 [400] = "notes are for other people, not yourself",
                 [404] = "heatsync doesn't know '" .. login .. "' yet",
             }))
         end
+        localnotes.forget(login)
         net.note_wall(net.iso_to_ms(data.updated_at))
         u.sysmsg(ctx, text == "" and ("note on " .. login .. " cleared") or ("note on " .. login .. " saved"))
     end)
+end
+
+local NOTE_SAYS = {
+    full = "you hold the most notes this device keeps (500): clear one with /hsnote <user> -",
+    failed = "couldn't save that note: chatterino's plugin data folder isn't writable",
+}
+
+-- the note goes on this device: signed out that is where it lives, and logged in it is where a note
+-- waits when heatsync can't be reached
+keep_note_here = function(ctx, login, text)
+    local done = localnotes.put(login, text)
+    if NOTE_SAYS[done] then return u.sysmsg(ctx, NOTE_SAYS[done]) end
+    if text == "" then
+        return u.sysmsg(ctx, done == "cleared" and ("note on " .. login .. " cleared here") or ("no note on " .. login .. " here"))
+    end
+    if account.logged_in() then
+        return u.sysmsg(ctx, "note on " .. login .. " saved on this device: couldn't reach heatsync, so it moves to your account when it can" .. login_hint())
+    end
+    u.sysmsg(ctx, "note on " .. login .. " saved on this device · /hslogin and it follows you to every heatsync app")
 end
 
 local function note_command(ctx)
     local user = ctx.words[2]
     local login = valid_user(ctx, user, "usage: /hsnote <user> [text] · no text shows the note · /hsnote <user> - clears it")
     if not login then return end
-    if not need(ctx) then return end
     local parts = {}
     for i = 3, #ctx.words do parts[#parts + 1] = ctx.words[i] end
     local text = table.concat(parts, " ")
@@ -115,18 +156,41 @@ local function note_command(ctx)
     if login == senders.own_login or account.name() and string.lower(account.name()) == login then
         return u.sysmsg(ctx, "notes are for other people, not yourself")
     end
-    resolve_user(ctx, login, function(id)
-        if text == "" then return show_note(ctx, login, id) end
-        put_note(ctx, login, id, text == "-" and "" or text)
+    local acct = on_account()
+    if text == "" then
+        if not acct then
+            local mine = localnotes.get(login)
+            if mine then return say_note(ctx, login, mine) end
+            return no_note(ctx, login)
+        end
+        return resolve_user(ctx, login, function(id) show_note(ctx, login, id) end)
+    end
+    local body = text == "-" and "" or text
+    if not acct then return keep_note_here(ctx, login, body) end
+    userid.resolve(login, function(id, why)
+        if id then return put_note(ctx, login, id, body) end
+        if why == "offline" then return keep_note_here(ctx, login, body) end
+        u.sysmsg(ctx, "heatsync doesn't know '" .. login .. "' yet")
     end)
 end
 
--- the card's extra lines when logged in: the note + whether you follow them.
--- `id` is the card's heatsync user id (nil / shadow profile → nothing to ask).
+-- what the card shows under a name: your note and whether you follow them. logged in that is the
+-- account's; signed out it is this device's. `id` is the card's heatsync user id, `shadow` = heatsync
+-- only knows them from twitch (no account-side note or follow for them).
 function M.card_extras(channel, login, id, shadow)
-    if not account.logged_in() or not account.has_scope("account") or shadow or not id then return end
-    if id == account.user_id() then return end
     local ctx = { channel = channel }
+    if not on_account() then
+        local mine = localnotes.get(login)
+        if mine then u.sysmsg(ctx, "note: " .. u.preview(mine, 200)) end
+        if id then
+            local sid = type(id) == "number" and string.format("%d", id) or tostring(id)
+            u.sysmsg(ctx, localfollows.has(sid) and ("following " .. login)
+                or ("not following " .. login .. " · /hsfollow " .. login))
+        end
+        return
+    end
+    if shadow or not id then return end
+    if id == account.user_id() then return end
     account.request("Get", "/user-notes/" .. string.format("%d", id), nil, function(data)
         local note = type(data) == "table" and net.safe_text(data.note, NOTE_MAX) or nil
         if note and note ~= "" then u.sysmsg(ctx, "note: " .. u.preview(note, 200)) end
@@ -159,15 +223,41 @@ local function parse_mute_args(ctx, usage)
     return string.lower(name), plat or nil
 end
 
+local MUTE_SAYS = {
+    full = "you hold the most mutes this device keeps (500): /hsunmute one first",
+    failed = "couldn't save that mute: chatterino's plugin data folder isn't writable",
+}
+
+local function mute_where(plat) return plat and (" on " .. plat) or " everywhere" end
+
 local function mute_command(ctx)
     local usage = "usage: /hsmute <user> [twitch|kick|yt] · no platform mutes them everywhere"
     local name, plat = parse_mute_args(ctx, usage)
-    if not name or not need(ctx) then return end
+    if not name then return end
     if name == senders.own_login then return u.sysmsg(ctx, "you can't mute yourself") end
+    local undo = " · their lines collapse · /hsunmute " .. name .. " to undo"
+    -- on this device: signed out that is where a mute lives, and logged in it is where one waits when
+    -- heatsync can't be reached (it moves to the account when it can)
+    local function keep_here(tail)
+        local done = localmutes.add(name, plat)
+        if MUTE_SAYS[done] then return u.sysmsg(ctx, MUTE_SAYS[done]) end
+        sync.local_mutes_changed()
+        -- collapsing a line is a nightly-build feature (render.lua); an older build keeps the list for when it can
+        local build = caps.tier == 2 and "" or (" · this chatterino build (" .. caps.name() .. ") can't collapse lines yet: needs a nightly")
+        u.sysmsg(ctx, (done == "same" and "already muted " or "muted ") .. name .. mute_where(plat) .. " on this device" .. undo .. build .. tail)
+    end
+    if not on_account() then
+        return keep_here(" · /hslogin and it follows you to every heatsync app" .. login_hint())
+    end
     account.request("Post", "/mutes", { username = name, platform = plat }, function(data, err, status, ebody)
-        if type(data) ~= "table" then return u.sysmsg(ctx, account.explain(status, ebody, err)) end
-        u.sysmsg(ctx, "muted " .. name .. (plat and (" on " .. plat) or " everywhere") ..
-            " · their lines collapse · /hsunmute " .. name .. " to undo")
+        if type(data) ~= "table" then
+            if status == nil and err ~= "unsupported method" then
+                return keep_here(" · couldn't reach heatsync, so it moves to your account when it can")
+            end
+            return u.sysmsg(ctx, account.explain(status, ebody, err))
+        end
+        if localmutes.remove(name, plat) == "unmuted" then sync.local_mutes_changed() end
+        u.sysmsg(ctx, "muted " .. name .. mute_where(plat) .. undo)
         sync.mute_changed()
     end)
 end
@@ -175,35 +265,59 @@ end
 local function unmute_command(ctx)
     local usage = "usage: /hsunmute <user> [twitch|kick|yt]"
     local name, plat = parse_mute_args(ctx, usage)
-    if not name or not need(ctx) then return end
+    if not name then return end
+    local was = localmutes.remove(name, plat) == "unmuted"
+    if was then sync.local_mutes_changed() end
+    local said = "unmuted " .. name .. " · new lines show normally (collapsed ones stay collapsed)"
+    if not on_account() then
+        return u.sysmsg(ctx, was and said or (name .. " wasn't muted" .. login_hint()))
+    end
     local path = "/mutes/" .. net.percent_encode(name) .. (plat and ("?platform=" .. plat) or "")
     account.request("Delete", path, nil, function(data, err, status, ebody)
         if type(data) ~= "table" then
-            return u.sysmsg(ctx, account.explain(status, ebody, err, { [404] = name .. " wasn't muted" }))
+            if status == 404 then return u.sysmsg(ctx, was and said or (name .. " wasn't muted")) end
+            return u.sysmsg(ctx, (was and "unmuted here, but your account didn't take it: " or "") ..
+                account.explain(status, ebody, err))
         end
-        u.sysmsg(ctx, "unmuted " .. name .. " · new lines show normally (collapsed ones stay collapsed)")
+        u.sysmsg(ctx, said)
         sync.mute_changed()
     end)
 end
 
+local function mute_names(list, out, seen)
+    for _, e in ipairs(list) do
+        local nm = net.safe_text(e.username, 40)
+        if nm then
+            local tag = nm .. ((type(e.platform) == "string" and PLAT[e.platform]) and ("@" .. e.platform) or "")
+            if not seen[tag] then seen[tag] = true; out[#out + 1] = tag end
+        end
+    end
+end
+
 local function mutelist_command(ctx)
-    if not need(ctx) then return end
+    local mine = {}
+    for _, e in ipairs(localmutes.list()) do mine[#mine + 1] = { username = e.name, platform = e.platform } end
+    local function show(names)
+        if #names == 0 then return u.sysmsg(ctx, "nobody muted · /hsmute <user>") end
+        local shown = {}
+        for i = 1, math.min(#names, 30) do shown[i] = names[i] end
+        u.sysmsg(ctx, tostring(#names) .. " muted: " .. table.concat(shown, " ") ..
+            (#names > #shown and (" … +" .. tostring(#names - #shown)) or ""))
+    end
+    if not on_account() then
+        local names = {}
+        mute_names(mine, names, {})
+        return show(names)
+    end
     account.request("Get", "/mutes", nil, function(data, err, status, ebody)
         local list = type(data) == "table" and data.mutes or nil
         if type(list) ~= "table" then return u.sysmsg(ctx, account.explain(status, ebody, err)) end
-        local names = {}
-        for i = 1, math.min(#list, 30) do
-            local e = list[i]
-            if type(e) == "table" and type(e.username) == "string" then
-                local nm = net.safe_text(e.username, 40)
-                if nm then
-                    names[#names + 1] = nm .. ((type(e.platform) == "string" and PLAT[e.platform]) and ("@" .. e.platform) or "")
-                end
-            end
-        end
-        if #names == 0 then return u.sysmsg(ctx, "nobody muted · /hsmute <user>") end
-        u.sysmsg(ctx, tostring(#list) .. " muted: " .. table.concat(names, " ") ..
-            (#list > #names and (" … +" .. tostring(#list - #names)) or ""))
+        local names, seen = {}, {}
+        local rows = {}
+        for i = 1, #list do if type(list[i]) == "table" then rows[#rows + 1] = list[i] end end
+        mute_names(rows, names, seen)
+        mute_names(mine, names, seen)
+        show(names)
     end)
 end
 
@@ -270,10 +384,42 @@ local function nopinglist_command(ctx)
 end
 
 -- ----- follow -----
+-- signed out: kept on this device by heatsync id, the way the site, the extension and the terminal
+-- client keep a signed-out person's follows, and moved to the account at login. a typed name is
+-- looked up on the site's public lookup (no token).
+local FOLLOW_SAYS = {
+    full = "you follow the most people this device keeps (200): /hsunfollow one first",
+    failed = "couldn't save that follow: chatterino's plugin data folder isn't writable",
+}
+
+local function follow_local(ctx, login)
+    userid.lookup(login, function(id, name_or_why)
+        local name = name_or_why
+        if not id then
+            return u.sysmsg(ctx, name_or_why == "offline" and "couldn't reach heatsync: try again"
+                or ("couldn't find '" .. login .. "' on twitch or heatsync"))
+        end
+        local done = localfollows.add(id, name)
+        if FOLLOW_SAYS[done] then return u.sysmsg(ctx, FOLLOW_SAYS[done]) end
+        if done == "same" then return u.sysmsg(ctx, "already following " .. login) end
+        u.sysmsg(ctx, "following " .. login .. " on this device · /hslogin and it moves to your account" .. login_hint())
+    end)
+end
+
+local function unfollow_local(ctx, login)
+    local e = localfollows.named(login)
+    if e and localfollows.remove(e.id) then return u.sysmsg(ctx, "unfollowed " .. login) end
+    u.sysmsg(ctx, "not following " .. login .. " on this device" .. login_hint())
+end
+
 local function follow_command(ctx, verb)
     local usage = "usage: /hs" .. (verb == "Post" and "follow" or "unfollow") .. " <user>"
     local login = valid_user(ctx, ctx.words[2], usage)
-    if not login or not need(ctx) then return end
+    if not login then return end
+    if not on_account() then
+        if verb == "Post" then return follow_local(ctx, login) end
+        return unfollow_local(ctx, login)
+    end
     resolve_user(ctx, login, function(id)
         local sid = string.format("%d", id)
         local path = "/follow/" .. sid
@@ -286,6 +432,7 @@ local function follow_command(ctx, verb)
                         or (login .. " isn't someone you follow"),
                 }))
             end
+            localfollows.remove(sid)
             sync.set_following(id, verb == "Post")
             u.sysmsg(ctx, verb == "Post" and ("following " .. login .. " on heatsync") or ("unfollowed " .. login))
         end)
@@ -294,7 +441,7 @@ end
 
 -- ----- emote block sync (called by /hsblock, /hsunblock, the right-click menu) -----
 local function acct_ready()
-    return account.logged_in() and account.has_scope("account") and caps.account
+    return on_account()
 end
 
 -- a local block just happened: also block it on the account when we can say which
@@ -341,9 +488,11 @@ local function id_ok(i) return type(i) == "string" and #i >= 1 and #i <= 80 and 
 
 function M.can_pin() return acct_ready() end
 
+local PIN_WHY = "everyone in the channel sees a pin, so heatsync has to know you moderate it"
+
 function M.pin_message(channel, platform, chan, message_id)
     local ctx = { channel = channel }
-    if not need(ctx) then return end
+    if not need(ctx, "pinning a message", PIN_WHY) then return end
     chan = type(chan) == "string" and string.lower(chan) or nil
     if (platform ~= "twitch" and platform ~= "kick") or not chan_ok(chan) or not id_ok(message_id) then
         return u.sysmsg(ctx, "can't pin that message")
@@ -357,7 +506,7 @@ end
 
 -- /hspin clear [kick:<slug>]  (this tab's twitch pin by default)
 function M.pin_clear(ctx)
-    if not need(ctx) then return end
+    if not need(ctx, "clearing a pin", PIN_WHY) then return end
     local platform, chan = "twitch", nil
     local arg = ctx.words[3]
     if type(arg) == "string" and arg ~= "" then
