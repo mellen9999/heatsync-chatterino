@@ -1,0 +1,5 @@
+# every version the emote notices' vector file (emote-notice.vectors.json) has had, oldest first.
+# one line each: <sha256 of the file>  <date>  <what changed>. the last line is the file as it is now.
+# append a line whenever the vector file changes (tests/unit/emote-notice-vectors.test.ts fails until you do).
+# scripts/api-contract-audit.mjs reads this to judge the copy each other client holds.
+13b39166851dbe973a12f9184a0886bf04641a9251224c79efb5e2f23dbe13cf  2026-11-28  the words every app says when you add, remove, rename, swap, block or unblock an emote of yours, and which answer says which

@@ -1,0 +1,6 @@
+# every version the emote tile marks' vector file (emote-mark.vectors.json) has had, oldest first.
+# one line each: <sha256 of the file>  <date>  <what changed>. the last line is the file as it is now.
+# append a line whenever the vector file changes (tests/unit/emote-mark-vectors.test.ts fails until you do).
+# scripts/api-contract-audit.mjs reads this to judge the copy each other client holds, as it does for the emote law.
+b955b5dd5f365812e5ab393b2abf553821d04885d63ec6ff75d8cc89b5e7a717  2026-11-25  who sees a picker tile's picture if sent from this room (T K Y 7 B F H, none), whether the room offers the tile at all, and where what it ships sits
+0d2d1fe41e77ae8d335ab9dedee7ef1a862e75df129632d9f387fb5e9d4cbd3c  2026-12-02  a season's own copy of a word the room answers with another picture is a tile when the season is in the ctx, sent as a pin (H); no season = unchanged. version 2

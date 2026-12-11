@@ -12,7 +12,18 @@ local function str(s, i)
         if c == '"' then return table.concat(out), j + 1 end
         if c == "\\" then
             local e = s:sub(j + 1, j + 1)
-            if e == "u" then out[#out + 1] = utf8.char(tonumber(s:sub(j + 2, j + 5), 16)); j = j + 6
+            if e == "u" then
+                local cp = tonumber(s:sub(j + 2, j + 5), 16)
+                j = j + 6
+                -- a surrogate pair is one astral character: join it, never encode the halves
+                if cp >= 0xD800 and cp <= 0xDBFF and s:sub(j, j + 1) == "\\u" then
+                    local lo = tonumber(s:sub(j + 2, j + 5), 16)
+                    if lo and lo >= 0xDC00 and lo <= 0xDFFF then
+                        cp = 0x10000 + (cp - 0xD800) * 0x400 + (lo - 0xDC00)
+                        j = j + 6
+                    end
+                end
+                out[#out + 1] = utf8.char(cp)
             else out[#out + 1] = ESC[e] or fail(s, j); j = j + 2 end
         else out[#out + 1] = c; j = j + 1 end
     end

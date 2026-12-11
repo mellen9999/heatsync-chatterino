@@ -1,0 +1,4 @@
+# every version the emote-ticket vector file (emote-ticket.vectors.json) has had, oldest first.
+# one line each: <sha256 of the file>  <date>  <what changed>. the last line is the file as it is now.
+# append a line whenever the vector file changes (tests/unit/emote-ticket-vectors.test.ts fails until you do).
+962aa1dc03d8af536ca9ada4b08fbc50551b5d57a6300f26f1474532a7b1b935  2026-12-06  the rule: a space + three selectors from U+E0100-U+E01EF at the end of a line, before the dup-bypass char, inside /me

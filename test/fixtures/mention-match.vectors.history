@@ -1,0 +1,5 @@
+# every version the mention matcher's vector file (mention-match.vectors.json) has had, oldest first.
+# one line each: <sha256 of the file>  <date>  <what changed>. the last line is the file as it is now.
+# append a line whenever the vector file changes (tests/unit/mention-match-vectors.test.ts fails until you do).
+# scripts/api-contract-audit.mjs reads this to judge the copy each other client holds, as it does for the emote law.
+ffd7affc7bb58a89738482ff1207221b6cfaa9b65d8a67f396c23c8bbf4e7394  2026-11-29  whole-word mention match: any script's letters, digits, marks and underscore join, cjk does not, every hit walked, by code point
