@@ -13,6 +13,8 @@ local caps = require("caps")
 local inventory = require("inventory")
 local senders = require("senders")
 local room = require("room")
+local lawdata = require("lawdata")
+local ticket = require("ticket")
 local store = require("store")
 local ws = require("ws")
 local heat = require("heat")
@@ -105,15 +107,16 @@ local function renderable(emote, t)
     return true
 end
 
--- prescan: any word this sender's heatsync inventory renders, or a threadlink?
--- (skips blocked names). NB: we deliberately do NOT match the global 7tv/bttv/
--- ffz search cache here — see rebuild_text_element for why.
-local function has_hits(text, sender_map, t)
+-- prescan: any word the law reads as a heatsync emote here (the room's set, then this sender's
+-- inventory), or a threadlink? (skips blocked names). NB: we deliberately do NOT match the global
+-- 7tv/bttv/ffz search cache here — see rebuild_text_element for why.
+local function has_hits(text, read, t)
     for word in string.gmatch(text, "%S+") do
-        -- sender_map first: for a sender with no HS inventory (the common case)
-        -- this skips a needless is_blocked call + hash lookup on every word.
-        if sender_map and renderable(sender_map[word], t) and not store.is_blocked(word, sender_map[word].hash) then
-            return true
+        -- read first: for a sender with no HS inventory in a room with no set (the common case)
+        -- it is two table misses and no allocation
+        if read then
+            local rec, name = read(word)
+            if rec and renderable(rec, t) and not store.is_blocked(name, rec.hash) then return true end
         end
         if thread_id(word) then return true end
     end
@@ -218,7 +221,16 @@ local function settle(elems, budget, next_is_emote)
     return forward
 end
 
-local function rebuild_text_element(elems, el, sender_map, budget, t)
+-- a word made only of ticket characters (U+E0000-U+E01EF)
+local function is_ticket_word(word)
+    if string.byte(word, 1) ~= 0xF3 then return false end
+    for _, cp in utf8.codes(word, true) do
+        if cp < 0xE0000 or cp > 0xE01EF then return false end
+    end
+    return true
+end
+
+local function rebuild_text_element(elems, el, read, budget, t)
     local run = {}
     local src = {}
     pcall(function()
@@ -233,7 +245,10 @@ local function rebuild_text_element(elems, el, sender_map, budget, t)
     -- links (urls, mentions) are their own element types (link/mention), not
     -- text elements, and pass through untouched, so nothing is lost here.
     for _, word in ipairs(el.words) do
-        local emote = sender_map and sender_map[word]
+        -- the ticket's own word (invisible selectors, maybe the dup-bypass char): a mark, never text
+        if budget.ticketed and is_ticket_word(word) then goto next_word end
+        local emote, ename = nil, nil
+        if read then emote, ename = read(word) end
         -- render a word ONLY if the SENDER's heatsync inventory has it (extension
         -- parity). we deliberately do NOT render words that merely match the
         -- global 7tv/bttv/ffz search cache: common english words are also emote
@@ -253,7 +268,7 @@ local function rebuild_text_element(elems, el, sender_map, budget, t)
         -- (served <=32px tall), so both the stored width AND a stored height above
         -- the 1x line height would mis-scale it — a 128-tall record rendered a 32px
         -- image at ~7px, i.e. invisible. renderable() guarantees emote.h > 0.
-        local set = not over_budget and renderable(emote, t) and not store.is_blocked(word, emote.hash)
+        local set = not over_budget and renderable(emote, t) and not store.is_blocked(ename, emote.hash)
             and hs_imageset(emote.url, emote.h) or nil
         local cls = (budget.holds or budget.last or not over_budget) and modifiers.classify(word) or nil
         if cls then
@@ -286,6 +301,7 @@ local function rebuild_text_element(elems, el, sender_map, budget, t)
                 table.insert(run, word)
             end
         end
+        ::next_word::
     end
     flush_run(elems, run, src)
     -- preserve the source element's spacing edge on our last emitted element
@@ -361,19 +377,10 @@ end
 
 local rebuilt
 
--- one lookup over two sets, the room's first. no copy: both stay as loaded
-local function with_room(room_map, sender_map)
-    return setmetatable({}, { __index = function(_, word)
-        local hit = room_map[word]
-        if hit ~= nil then return hit end
-        return sender_map and sender_map[word] or nil
-    end })
-end
-
-local function build_replacement(msg, sender_map, want_flame, t, heat_info, want_flair, under)
+local function build_replacement(msg, read, want_flame, t, heat_info, want_flair, under, ticketed)
     local elems = {}
     local markers_done = false
-    local budget = { n = 0 } -- emote/thread elements injected across THIS message
+    local budget = { n = 0, ticketed = ticketed } -- emote/thread elements injected across THIS message
     for _, el in ipairs(msg:elements()) do
         local ok, ty = pcall(read_type, el)
         -- BEFORE the username, strip our own markers from a prior render so
@@ -392,7 +399,7 @@ local function build_replacement(msg, sender_map, want_flame, t, heat_info, want
             end
         end
         if ty == "text" and not (markers_done and is_preview_text_el(el)) then
-            rebuild_text_element(elems, el, sender_map, budget, t)
+            rebuild_text_element(elems, el, read, budget, t)
         else
             -- a non-text element ends any modifier adjacency (and returns a held prefix token)
             settle(elems, budget, false)
@@ -597,7 +604,11 @@ local function do_process(ch, msg, hint)
     -- the room's set answers first (emote law: a typed word is the room's emote);
     -- the sender's own set answers what the room doesn't hold
     local room_map = room.map(msg.channel_name)
-    if room_map then sender_map = with_room(room_map, sender_map) end
+    local read = nil
+    if room_map or sender_map then read = lawdata.reader(room_map or nil, sender_map) end
+    -- a line sent by someone signed out of heatsync ends in an invisible ticket (the picks they filed):
+    -- take it off every line we rebuild, the way every client does
+    local ticketed = string.find(text, "\243\160", 1, true) ~= nil and select(2, ticket.strip(text)) ~= nil
 
     -- rebuild if the message has renderable HS content, OR the sender is a
     -- known HS user with the flame on, OR the sender has a chatterino badge,
@@ -619,9 +630,9 @@ local function do_process(ch, msg, hint)
     -- O(1) checks first; only pay the O(words) has_hits scan when neither the
     -- flame, a heat bar nor a flair already forces the rebuild (Lua
     -- `or` short-circuits).
-    if not (want_flame or heat_info or want_flair or under or has_hits(text, sender_map, t)) then return end
+    if not (want_flame or heat_info or want_flair or under or has_hits(text, read, t) or ticketed) then return end
 
-    local repl = build_replacement(msg, sender_map, want_flame, t, heat_info, want_flair, under)
+    local repl = build_replacement(msg, read, want_flame, t, heat_info, want_flair, under, ticketed)
     if hint then
         ch:replace_message(msg, repl, hint)
     else
@@ -812,6 +823,7 @@ end
 local function says_a_word_of(text, map)
     for word in string.gmatch(text, "%S+") do
         local rec = map[word]
+        if not rec and #word > 1 and string.byte(word, -1) == 48 then rec = map[string.sub(word, 1, -2)] end -- `name0`
         if renderable(rec) and not store.is_blocked(word, rec.hash) then return true end
     end
     return false

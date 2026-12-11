@@ -15,6 +15,8 @@ local caps = require("caps")
 local net = require("net")
 local inventory = require("inventory")
 local seventv = require("seventv")
+local law = require("law")
+local lawctx = require("lawctx")
 local senders = require("senders")
 local ws = require("ws")
 local render = require("render")
@@ -151,23 +153,29 @@ local function build_completions(event)
     if query == "" then return {} end
     local raw = strip_leading_colon(query)
     local q = string.lower(raw)
-    local qlen = string.len(q)
-    if qlen < 1 then return {} end
-    if qlen > seventv.MAX_CHARS then
-        q = string.sub(q, 1, seventv.MAX_CHARS)
-        qlen = seventv.MAX_CHARS
-    end
+    if q == "" then return {} end
+    q = string.sub(q, 1, seventv.MAX_CHARS)
 
-    local values = {}
-    local seen = {}
-    -- seed `seen` with locally-blocked names so neither the inventory nor
-    -- 7tv pass will surface them (both skip anything already in `seen`)
-    for name in pairs(store.blocked_set()) do seen[name] = true end
-    -- own inventory first (usage-weighted), then 7tv by popularity
-    local ok1, err1 = pcall(inventory.match_prefix, q, qlen, values, seen, COMPLETION_CAP)
-    if not ok1 then net.log_warn("inventory completion failed: " .. tostring(err1)) end
-    local ok2, err2 = pcall(seventv.append_matches, q, values, seen, COMPLETION_CAP)
-    if not ok2 then net.log_warn("7tv completion failed: " .. tostring(err2)) end
+    -- the emote law's offer (docs/emote-law.md "offer"): the exact name you typed first, then the
+    -- names you use, then your set and the search answers, each ranked starts-with / word-start /
+    -- inside; blocked emotes never. a leading `:` is optional and never part of the name
+    local typed = string.sub(raw, 1, seventv.MAX_CHARS)
+    local ok1, hits = pcall(function()
+        local catalog = lawctx.catalog(seventv.matches(q))
+        return law.offer(typed, lawctx.ctx(nil, catalog), COMPLETION_CAP * 2)
+    end)
+    local values, seen = {}, {}
+    if ok1 then
+        for _, c in ipairs(hits) do
+            -- one name once: two copies of a name are two pictures to the law, one word to the box
+            if not seen[c.emote.name] and #values < COMPLETION_CAP then
+                seen[c.emote.name] = true
+                values[#values + 1] = c.emote.name
+            end
+        end
+    else
+        net.log_warn("completion offer failed: " .. tostring(hits))
+    end
     -- chatterino inserts a plugin completion value VERBATIM — unlike its native
     -- channel-emote/user completions, which carry a trailing space. so a picked
     -- emote butts against the next word, and a :frieren popup shows a mix (native

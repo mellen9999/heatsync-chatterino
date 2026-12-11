@@ -6,6 +6,8 @@ local picker = require("picker")
 local recents = require("recents")
 local store = require("store")
 local blockkey = require("blockkey")
+local law = require("law")
+local lawctx = require("lawctx")
 local u = require("cmdutil")
 
 local M = {}
@@ -128,6 +130,29 @@ function M.unblock(channel, name, login, known_hash)
     end
 end
 
+-- a picker tile from one of the law's candidates, or nil when the tile is not offered here: a room
+-- answers a typed word with ONE picture, so another picture under that word is no tile (emote-mark).
+-- the tooltip says who sees it if you send the word from this room.
+local function tile(c, ctx, recent)
+    local e = c.emote
+    local says, words = lawctx.tile_words(ctx, e, c.tier)
+    if not says.offered then return nil end
+    local rec = e.rec
+    local label = e.name .. " · " .. (c.tier == "room" and "channel" or c.tier == "catalog" and e.provider or "heatsync")
+    if recent then label = label .. " · recent" end
+    if words then label = label .. " · " .. words end
+    if rec then
+        return { name = e.name, url = rec.url, w = rec.w, h = rec.h, hs = true, label = label }
+    end
+    local url, h = seventv.resolve_render(e.name)
+    return { name = e.name, url = url, h = h, hs = false, label = label }
+end
+
+local function channel_name(ctx)
+    local ok, n = pcall(function() return ctx.channel:get_name() end)
+    return ok and type(n) == "string" and n or nil
+end
+
 function M.register()
     -- your emote menu: a clickable grid of YOUR inventory, recents-first then
     -- usage-ordered, paginated. `/hsemotes` page 1 · `/hsemotes 2` next page ·
@@ -146,39 +171,35 @@ function M.register()
             if p and p >= 1 and math.floor(p) == p then page = p else query = string.lower(arg) end
         end
 
-        -- ordered name list
-        local names, seen = {}, {}
-        if query then
-            for _, item in ipairs(inventory.index) do
-                if string.find(item.lower, query, 1, true) and not seen[item.name] then
-                    names[#names + 1] = item.name; seen[item.name] = true
-                end
-            end
-            if #names == 0 then u.sysmsg(ctx, "no inventory emotes matching '" .. arg .. "'"); return end
-        else
-            for _, n in ipairs(recents.names()) do
-                if not seen[n] then names[#names + 1] = n; seen[n] = true end
-            end
-            for _, item in ipairs(inventory.index) do
-                if not seen[item.name] then names[#names + 1] = item.name; seen[item.name] = true end
-            end
-        end
-
-        local total = #names
-        local pages, from, to
-        pages, page, from, to = u.paginate(total, page, HSEMOTES_PER_PAGE)
-
+        -- the law's picker: your recents, then this room's set, then yours (usage, a-z; the season's
+        -- emotes first when holiday emotes are on). a query is the law's offer over the same sets
+        local lctx = lawctx.ctx(channel_name(ctx), nil)
+        local entries = {}
         local recent_set = {}
         for _, n in ipairs(recents.names()) do recent_set[n] = true end
-        local items = {}
-        for i = from, to do
-            local n = names[i]
-            local e = inventory.resolve(n)
-            if e then
-                items[#items + 1] = { name = n, url = e.url, w = e.w, h = e.h, hs = true,
-                    label = n .. (recent_set[n] and " · recent" or " · heatsync") }
+        if query then
+            for _, c in ipairs(law.offer(query, lctx)) do entries[#entries + 1] = c end
+            if #entries == 0 then u.sysmsg(ctx, "no inventory emotes matching '" .. arg .. "'"); return end
+        else
+            local b = law.browse(lctx, lawctx.recent_keys())
+            for _, section in ipairs({ b.recent, b.room, b.own }) do
+                for _, c in ipairs(section) do entries[#entries + 1] = c end
             end
         end
+        -- one tile per picture: the same emote can sit in recents and again in its own section
+        local shown, tiles = {}, {}
+        for _, c in ipairs(entries) do
+            if not shown[c.emote.key] then
+                shown[c.emote.key] = true
+                local t = tile(c, lctx, recent_set[c.emote.name])
+                if t then tiles[#tiles + 1] = t end
+            end
+        end
+        local total = #tiles
+        local pages, from, to
+        pages, page, from, to = u.paginate(total, page, HSEMOTES_PER_PAGE)
+        local items = {}
+        for i = from, to do items[#items + 1] = tiles[i] end
 
         local header
         if query then
@@ -202,16 +223,8 @@ function M.register()
             return
         end
         local ch = ctx.channel
-        local results = {} -- { name, url, w, h, source }
-        local seen = {}
         local ql = string.lower(q)
-        -- own inventory (prefix + substring)
-        for name, e in pairs(inventory.map) do
-            if not seen[name] and string.find(string.lower(name), ql, 1, true) then
-                results[#results + 1] = { name = name, url = e.url, w = e.w, h = e.h, source = "hs" }
-                seen[name] = true
-            end
-        end
+        local cname = channel_name(ctx)
         -- search with the lowercased query — search_all's sanity gate requires
         -- lowercase, and the server matches case-insensitively (returns proper-
         -- case names). passing raw `q` silently returned 0 for any capital.
@@ -219,24 +232,19 @@ function M.register()
             -- a catalog request that failed is not an empty catalog: say so,
             -- then still show whatever the local inventory matched
             if err then u.sysmsg(ctx, "catalog search failed: " .. tostring(err)) end
-            for _, e in ipairs(list) do
-                if #results >= FIND_CAP then break end
-                if not seen[e.name] then
-                    local url, h = seventv.resolve_render(e.name)
-                    results[#results + 1] = { name = e.name, url = url, h = h, source = e.provider }
-                    seen[e.name] = true
-                end
+            -- the law's offer: your set and the room's first, then the search answers, ranked
+            local lctx = lawctx.ctx(cname, lawctx.catalog(list))
+            local items = {}
+            for _, c in ipairs(law.offer(ql, lctx)) do
+                if #items >= FIND_CAP then break end
+                local t = tile(c, lctx, false)
+                if t then items[#items + 1] = t end
             end
-            if #results == 0 then
+            if #items == 0 then
                 if not err then u.sysmsg(ctx, "no emotes found for '" .. q .. "'") end
                 return
             end
-            local items = {}
-            for _, r in ipairs(results) do
-                items[#items + 1] = { name = r.name, url = r.url, w = r.w, h = r.h,
-                    hs = r.source == "hs", label = r.name .. " · " .. r.source }
-            end
-            if not picker.render(ch, "[heatsync] " .. #results ..
+            if not picker.render(ch, "[heatsync] " .. #items ..
                 " emotes for '" .. q .. "' — click to insert:", items) then
                 u.sysmsg(ctx, "picker render failed")
             end

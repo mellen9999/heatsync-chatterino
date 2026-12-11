@@ -264,5 +264,6 @@ end
 M.images_enabled, M.set_images = optin("images.txt")
 M.mutes_enabled, M.set_mutes = optin("mutes.txt")
 M.previews_enabled, M.set_previews = optin("previews.txt")
+M.holiday_enabled, M.set_holiday = optin("holiday.txt")
 
 return M

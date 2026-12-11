@@ -333,14 +333,16 @@ M.seasonal_copy = seasonal_copy
 local NOT_PINNED = 1e9
 
 -- ctx fields: room, own, globals, catalog, emoji, usage(name), pop(nameLower), blocked(key),
--- suggest_own (false = off), favorites, emoji_first, emoji_exact, season, variants(name)
+-- suggest_own (false = off), favorites, emoji_first, emoji_exact, season, variants(name).
+-- blocked(key, emote): the second argument is the plugin's (the site's takes the key alone)
 local function gather(ctx)
     local seen, names, out, pins, hits = {}, {}, {}, {}, {}
     local favorites = ctx.favorites or {}
     for i, e in ipairs(favorites) do
         if e and e.name and pins[e.key] == nil then pins[e.key] = i - 1 end
     end
-    -- the emotes of one source, in name order (a total order: the final sort never leans on this one)
+    -- the emotes of one source, in whatever order it holds them: the final sort ends in the key, so
+    -- no answer may lean on this order (the vectors shuffle every list to prove it)
     local function values(src)
         if type(src) ~= "table" then return {} end
         local l = {}
@@ -349,11 +351,6 @@ local function gather(ctx)
         else
             for _, e in pairs(src) do if type(e) == "table" and e.name then l[#l + 1] = e end end
         end
-        table.sort(l, function(x, y)
-            local c = cmp_cp(x.name, y.name)
-            if c ~= 0 then return c < 0 end
-            return cmp_cp(x.key, y.key) < 0
-        end)
         return l
     end
     local function add(src, tier, copy, is_local)
@@ -363,7 +360,7 @@ local function gather(ctx)
                 -- a name you can reach here is held even when its emote is blocked: blocking hides,
                 -- it never lets a search look-alike in
                 if is_local then names[e.name] = true end
-                if not (ctx.blocked and ctx.blocked(e.key)) then
+                if not (ctx.blocked and ctx.blocked(e.key, e)) then
                     local alt = seasonal_copy(e, ctx.season)
                     out[#out + 1] = {
                         emote = e, tier = tier, match = BUCKET_NONE, copy = copy, use = 0, pop = 0,
@@ -386,7 +383,7 @@ local function gather(ctx)
     -- one catalog copy per name (the most carried); a name already held locally keeps its local copy
     local best = {}
     for _, e in ipairs(ctx.catalog or {}) do
-        if e and e.name and not names[e.name] and not (ctx.blocked and ctx.blocked(e.key)) then
+        if e and e.name and not names[e.name] and not (ctx.blocked and ctx.blocked(e.key, e)) then
             hits[e.name] = true
             local p = best[e.name]
             if not p or (e.pop or 0) > (p.pop or 0) or ((e.pop or 0) == (p.pop or 0) and cmp_cp(e.id, p.id) < 0) then best[e.name] = e end
@@ -397,7 +394,7 @@ local function gather(ctx)
     local pinned_name = {}
     for _, e in ipairs(favorites) do
         if e and e.name and not seen[e.key] and not names[e.name] and not pinned_name[e.name]
-            and not (ctx.blocked and ctx.blocked(e.key)) then
+            and not (ctx.blocked and ctx.blocked(e.key, e)) then
             pinned_name[e.name] = true
             best[e.name] = e
         end
@@ -415,7 +412,7 @@ local function gather(ctx)
             local copies = by_name[name]
             local v = ctx.variants(name)
             local same = false
-            if v and v.name == name and not seen[v.key] and not (ctx.blocked and ctx.blocked(v.key)) then
+            if v and v.name == name and not seen[v.key] and not (ctx.blocked and ctx.blocked(v.key, v)) then
                 for _, c in ipairs(copies) do if same_picture(c.emote, v) then same = true; break end end
                 if not same then
                     seen[v.key] = true
@@ -698,7 +695,7 @@ function M.browse(ctx, recents)
     end
     local favorite, pinned = {}, {}
     for _, e in ipairs(ctx.favorites or {}) do
-        if e and e.name and not pinned[e.key] and not (ctx.blocked and ctx.blocked(e.key)) then
+        if e and e.name and not pinned[e.key] and not (ctx.blocked and ctx.blocked(e.key, e)) then
             pinned[e.key] = true
             local c = by_key[e.key]
             favorite[#favorite + 1] = c and plain(c) or { emote = e, tier = "catalog", match = BUCKET_NONE }

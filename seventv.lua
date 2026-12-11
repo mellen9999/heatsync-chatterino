@@ -170,7 +170,7 @@ local function kick_off(q)
         -- against a precomputed lowercase instead of re-lowering every name each
         -- keystroke while the exact query's search is still in flight.
         local names = {}
-        for _, e in ipairs(results) do names[#names + 1] = { name = e.name, lower = string.lower(e.name) } end
+        for _, e in ipairs(results) do names[#names + 1] = { name = e.name, lower = string.lower(e.name), provider = e.provider } end
         -- a partial answer is catalog-only (the live upstream leg didn't land in
         -- time) and may firm up seconds later — cache it, but under the short
         -- error TTL instead of the normal one so a fresher search retries soon.
@@ -178,45 +178,28 @@ local function kick_off(q)
     end)
 end
 
--- append cached matches for q into values; fire a background fetch so the
--- next keystroke can include fresh results.
-function M.append_matches(q, values, seen, cap)
-    if #values >= cap then return end
-    if string.len(q) < M.MIN_CHARS or not M.is_sane_query(q) then return end
+-- the cached answers for q, in the server's popularity order: { name, lower, provider } rows. the
+-- exact query's when it is cached (authoritative). while its search is in flight (fired this
+-- keystroke) the freshest cached PREFIX stands in, filtered to names that still match the full
+-- query, so 7tv results show up as you finish typing instead of only after an extra keystroke.
+-- (chatterino tab-CYCLES a static list and never re-requests completion on tab, so this is the only
+-- way async results reach the popup for the word you just typed.) fires a background fetch.
+function M.matches(q)
+    if string.len(q) < M.MIN_CHARS or not M.is_sane_query(q) then return {} end
     kick_off(q)
     local hit = get_fresh(q)
-    if hit then
-        -- exact query is cached (authoritative, upstream popularity order)
-        if type(hit.names) == "table" then
-            for _, rec in ipairs(hit.names) do
-                if #values >= cap then break end
-                if not seen[rec.name] then
-                    table.insert(values, rec.name)
-                    seen[rec.name] = true
-                end
-            end
-        end
-        return
-    end
-    -- exact query's search is still in flight (fired this keystroke). surface
-    -- the freshest cached PREFIX — a search fired a keystroke or two earlier —
-    -- filtered to names that still match the full query, so 7tv results show up
-    -- as you finish typing instead of only after an extra keystroke. (chatterino
-    -- tab-CYCLES a static list and never re-requests completion on tab, so this
-    -- is the only way async results reach the popup for the word you just typed.)
+    if hit then return type(hit.names) == "table" and hit.names or {} end
     for n = string.len(q) - 1, M.MIN_CHARS, -1 do
         local ph = get_fresh(string.sub(q, 1, n))
         if ph and type(ph.names) == "table" then
+            local out = {}
             for _, rec in ipairs(ph.names) do
-                if #values >= cap then break end
-                if not seen[rec.name] and string.find(rec.lower, q, 1, true) then
-                    table.insert(values, rec.name)
-                    seen[rec.name] = true
-                end
+                if string.find(rec.lower, q, 1, true) then out[#out + 1] = rec end
             end
-            break -- only the single freshest (longest) prefix
+            return out -- only the single freshest (longest) prefix
         end
     end
+    return {}
 end
 
 function M.clear()

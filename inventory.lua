@@ -4,7 +4,6 @@
 --   GET /api/profile/<twitch_login>  → resolve login → numeric user id
 --   GET /api/users/<userId>/emotes   → inventory rows (usage_count, width/height)
 local net = require("net")
-local store = require("store")
 
 local M = {
     login = nil,          -- twitch login the current map belongs to
@@ -36,10 +35,13 @@ end
 -- one retry; a "no inventory yet" business response is not.
 M.boot_failed_at = nil
 M.boot_retry_used = false
+M.usage = {}
 
 local function rebuild_index(entries)
     M.index = {}
+    M.usage = {} -- name -> how often you use it (the server's count): the law's "names you use"
     for _, e in ipairs(entries) do
+        M.usage[e.name] = e.usage or 0
         table.insert(M.index, {
             name = e.name,
             hash = e.hash,
@@ -240,24 +242,6 @@ function M.count()
     local n = 0
     for _ in pairs(M.map) do n = n + 1 end
     return n
-end
-
--- prefix-match into values (respecting seen + cap). index is pre-sorted
--- usage desc then alpha, so results come out in that order.
-function M.match_prefix(q, qlen, values, seen, cap)
-    local hb = store.hash_blocked_set() -- account blocks, by emote hash
-    local lh = store.local_hash_set() -- local blocks, by emote hash
-    for _, item in ipairs(M.index) do
-        -- find(...,1,true) is a plain-text anchored match — no per-entry substring
-        -- allocation like string.sub did, on every keystroke over the whole index.
-        if string.find(item.lower, q, 1, true) == 1 then
-            if not seen[item.name] and not (item.hash and (hb[item.hash] or lh[item.hash])) then
-                table.insert(values, item.name)
-                seen[item.name] = true
-            end
-            if #values >= cap then return end
-        end
-    end
 end
 
 return M

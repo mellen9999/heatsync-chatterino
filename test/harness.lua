@@ -430,10 +430,35 @@ local mroom3 = fake_msg("randomguy", "2002", "NsfwOne alone")
 chan.msgs[#chan.msgs + 1] = mroom3
 chan.appended_cb(mroom3, nil)
 check(#chan.replaced == 4, "room: a flagged emote never draws")
+-- law v6: `name0` reads the emote `name` as an overlay. a plugin element can't layer, so it draws inline and says so
+local mover = fake_msg("randomguy", "2002", "RoomPog0")
+chan.msgs[#chan.msgs + 1] = mover
+chan.appended_cb(mover, nil)
+check(#chan.replaced == 5, "law: RoomPog0 reads RoomPog (the overlay reading) and draws")
+local oel
+for _, e in ipairs(chan.replaced[5].new.init.elements) do if type(e) == "table" and e.type == "scaling-image" then oel = e end end
+check(oel ~= nil and oel.images.i1.url == "https://cdn.heatsync.org/e/55.webp" and oel.tooltip:find("zero-width", 1, true) ~= nil,
+    "law: the overlay reading draws inline and its tooltip says zero-width")
+-- the emote ticket (a space + three selectors + the dup-bypass char) is a mark, never text: a rebuilt line drops it
+local mticket = fake_msg("randomguy", "2002", "hello RoomPog \u{E0100}\u{E0100}\u{E0105} \u{E0000}")
+chan.msgs[#chan.msgs + 1] = mticket
+chan.appended_cb(mticket, nil)
+check(#chan.replaced == 6, "ticket: a line that carries one is rebuilt")
+local words_after = {}
+for _, e in ipairs(chan.replaced[6].new.init.elements) do
+    if type(e) == "table" and e.type == "text" and e.text then words_after[#words_after + 1] = e.text end
+end
+check(table.concat(words_after, " "):find("\u{E0100}", 1, true) == nil and table.concat(words_after, " "):find("\u{E0000}", 1, true) == nil,
+    "ticket: neither the selectors nor the dup-bypass char survive in the rebuilt text")
+-- a ticket alone on a line with no emote is still taken off
+local mticket2 = fake_msg("randomguy", "2002", "plain words \u{E0100}\u{E0100}\u{E0105}")
+chan.msgs[#chan.msgs + 1] = mticket2
+chan.appended_cb(mticket2, nil)
+check(#chan.replaced == 7, "ticket: a plain line with a ticket is rebuilt too")
 local rm = require("room")
 check(rm.map("bad name!") == nil and rm.map("") == nil and rm.map(nil) == nil, "room: a bad channel name asks nothing")
-chan.replaced[3], chan.replaced[4] = nil, nil
-chan.msgs[#chan.msgs], chan.msgs[#chan.msgs - 1], chan.msgs[#chan.msgs - 2] = nil, nil, nil
+for i = 7, 3, -1 do chan.replaced[i] = nil end
+for _ = 1, 6 do chan.msgs[#chan.msgs] = nil end
 rm.clear()
 
 -- unknown sender queued → batch flush resolves → back-pass renders their emote
@@ -1324,10 +1349,79 @@ do
     local links = picker_links(chan.added[#chan.added])
     check(#links == 1 and links[1] == "peepoHS ", "hsemotes: query filters inventory to matches")
 end
+-- the picker says who sees a tile (emote marks), and drops a tile the room answers with another picture
+do
+    local function tips(m)
+        local out = {}
+        for _, e in ipairs(m.init.elements) do
+            if type(e) == "table" and e.type == "scaling-image" then out[#out + 1] = e.tooltip end
+        end
+        return out
+    end
+    commands["/hsemotes"]({ words = { "/hsemotes", "peepo" }, channel = chan })
+    local t1 = tips(chan.added[#chan.added])
+    check(#t1 == 1 and t1[1]:find("only heatsync users see it", 1, true) ~= nil, "marks: your own tile says only heatsync users see it")
+    -- the room's set landed (the first call asked for it): the room's peepoHS is another picture
+    local ra = http_answer("/api/emotes/user/somechannel", { emotes = {
+        { name = "peepoHS", url = "https://cdn.heatsync.org/e/room1.webp", width = 64, height = 64, hash = "roomh1" },
+    } })
+    check(ra ~= nil, "marks: the room's set answered")
+    commands["/hsemotes"]({ words = { "/hsemotes", "peepo" }, channel = chan })
+    local t2 = tips(chan.added[#chan.added])
+    local pic2
+    for _, e in ipairs(chan.added[#chan.added].init.elements) do if type(e) == "table" and e.type == "scaling-image" then pic2 = e end end
+    check(#t2 == 1 and t2[1]:find("channel", 1, true) ~= nil and pic2.images.i1.url == "https://cdn.heatsync.org/e/room1.webp",
+        "marks: the room answers the word with its own picture, so your copy is no tile and the room's is")
+    require("room").clear()
+end
 -- unknown filter → honest empty, no crash
 em0 = #chan.added
 commands["/hsemotes"]({ words = { "/hsemotes", "zzznotanemote" }, channel = chan })
 check(#chan.added == em0 + 1, "hsemotes: no-match query emits one honest line")
+
+-- ===== the emote law drives tab-complete: offer order, word-start matches, the season =====
+do
+    local lawctx = require("lawctx")
+    local nm = require("net")
+    -- a name inside another is offered now (the law's inside / word-start buckets), after the prefix ones
+    local vals = completion_cb({ query = "emote" }).values
+    local found = false
+    for _, v in ipairs(vals) do if v == "newEmote " then found = true end end
+    check(found, "law offer: a word-start match is offered (newEmote for 'emote')")
+    -- the exact name first, whatever else starts with it
+    vals = completion_cb({ query = "newEmote" }).values
+    check(vals[1] == "newEmote ", "law offer: the exact name leads")
+
+    -- the month comes from the server-anchored clock: no os.*, so a civil-date walk
+    local real_wall = nm.wall_ms
+    local function month_at(ms) nm.wall_ms = function() return ms end; return lawctx.month() end
+    check(month_at(1796904000000) == 12 and month_at(1798761599000) == 12 and month_at(1796083199000) == 11
+        and month_at(1793491199000) == 10 and month_at(1767225600000) == 1 and month_at(1709208000000) == 2
+        and month_at(1835481600000) == 3 and month_at(1790812799000) == 9, "season: the month is read off the wall clock, leap days and month edges included")
+    nm.wall_ms = function() return nil end
+    check(lawctx.month() == nil and lawctx.season() == nil, "season: no clock anchor yet means no season")
+
+    -- holiday emotes first: off by default; on, in december, a christmas twin leads the plain name
+    local store_ = require("store")
+    local saved_map = inventory.map
+    inventory.map = {
+        pepe = { url = "https://cdn.heatsync.org/e/p1.webp", w = 32, h = 32 },
+        pepeXmas = { url = "https://cdn.heatsync.org/e/p2.webp", w = 32, h = 32 },
+        pepeHappy = { url = "https://cdn.heatsync.org/e/p3.webp", w = 32, h = 32 },
+    }
+    nm.wall_ms = function() return 1796904000000 end -- 2026-12-10
+    check(store_.holiday_enabled() == false, "holiday: off by default")
+    check(completion_cb({ query = "pepe" }).values[1] == "pepe ", "holiday: off, the exact name leads as always")
+    store_.set_holiday(true)
+    check(lawctx.season() == "christmas", "holiday: on in december is christmas")
+    local hv = completion_cb({ query = "pepe" }).values
+    check(hv[1] == "pepeXmas " and hv[2] == "pepe ", "holiday: on, the season's twin of the typed word leads, then the exact name")
+    nm.wall_ms = function() return 1790812799000 end -- september: no season
+    check(lawctx.season() == nil and completion_cb({ query = "pepe" }).values[1] == "pepe ", "holiday: on out of season changes nothing")
+    store_.set_holiday(false)
+    nm.wall_ms = real_wall
+    inventory.map = saved_map
+end
 
 -- /hsmulti auto toggle
 commands["/hsmulti"]({ words = { "/hsmulti", "auto", "on" }, channel = chan })

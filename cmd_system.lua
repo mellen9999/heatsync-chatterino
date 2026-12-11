@@ -118,6 +118,8 @@ function M.register(get_login)
         "a link that isn't an image gets a title + small thumbnail line under it, fetched through heatsync so the site never sees your ip (off by default)")
     flag_command("/hsmutes", "community mutes", store.mutes_enabled, store.set_mutes,
         "chatters your channel's heatsync community muted collapse to a short placeholder line (off by default)")
+    flag_command("/hsholiday", "holiday emotes first", store.holiday_enabled, store.set_holiday,
+        "in december (and october) the season's emotes lead tab-complete, the : list and the picker (off by default)")
     flag_command("/hsimages", "inline images", store.images_enabled, store.set_images,
         "an image link shows the image under the line, loaded through heatsync's proxy so the image host never sees your ip (off by default)")
 
@@ -193,6 +195,7 @@ function M.register(get_login)
         u.sysmsg(ctx, "history backfill: " .. (store.backfill_enabled() and "on" or "off") .. " (/hsbackfill on|off)")
         u.sysmsg(ctx, "mention highlights: " .. (store.mentions_enabled() and "on" or "off") ..
             " (/hsmentions on|off)" .. (caps.highlight and "" or " · unavailable on this build"))
+        u.sysmsg(ctx, "holiday emotes first: " .. (store.holiday_enabled() and "on" or "off") .. " (/hsholiday on|off)")
         u.sysmsg(ctx, "gifs: /hsgif [query] [page] · " .. tostring(gifs.stats()) .. " searches cached")
         local pk, pp = previews.stats()
         u.sysmsg(ctx, "link previews: " .. (store.previews_enabled() and "on" or "off") .. " (/hspreviews on|off) · " ..
@@ -216,7 +219,7 @@ function M.register(get_login)
         u.sysmsg(ctx, "heatsync commands · build " .. caps.name())
         u.sysmsg(ctx, "emotes: :name tab-complete · /hsemotes menu · /hsfind <q> search · /hsinv <user> [page] · /hsgif [query] [page] gifs")
         u.sysmsg(ctx, "archive: /hssearch <q> posts · /hschat <q> [@user] [#chan] chat-logs · /hslogs <user> [chan] · /hsmoments [<n>h] [plat] [pg] · /hsmoments on|off live spikes · /hshot [plat] [pg] · /hswhois <user> · /hscard <user>")
-        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hspin · /hsflame · /hsheat · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
+        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hspin · /hsflame · /hsheat · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsholiday · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
         u.sysmsg(ctx, "log in (optional): /hslogin · /hslogout · then /hsnote <user> [text|-] · /hsmute <user> [plat] · /hsunmute <user> · /hsmutelist · /hsfollow <user> · /hsunfollow <user> · /hspin clear · right-click a message to pin it · /hsblock and /hsunblock sync to your account")
         u.sysmsg(ctx, "system: /hsstatus · /hsrefresh · /hsarchive on|off · /hsclear")
         u.sysmsg(ctx, "syntax: @user #channel narrow a search · plat:value links a multichat source · <n>h = hours")
