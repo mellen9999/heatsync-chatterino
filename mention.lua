@@ -16,32 +16,22 @@ local caps = require("caps")
 local store = require("store")
 local brand = require("brand")
 local senders = require("senders")
+local wordmatch = require("wordmatch")
+local nopings = require("nopings")
 
 local M = {}
 
 M.COLOR = brand.mention.bg
 local LOGIN_MAX = 25
 
--- word chars match the extension's regex \b: letters, digits, underscore
-local function is_word_byte(b)
-    return b ~= nil and ((b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95)
-end
-
--- does `text` mention `login` as a whole word? both lowercased here. pure.
+-- does `text` mention `login` as a whole word? both lowercased here. pure. the rule is the site's
+-- (wordmatch.lua, proven by the mention-match vectors): a letter, digit, mark or underscore of any
+-- script beside the hit joins it to a longer word; cjk never joins
 function M.matches(text, login)
     if type(text) ~= "string" or type(login) ~= "string" then return false end
     if login == "" or #login > LOGIN_MAX or not string.match(login, "^[a-z0-9_]+$") then return false end
     if #text < #login then return false end
-    local hay = string.lower(text)
-    local from = 1
-    while true do
-        local s, e = string.find(hay, login, from, true)
-        if not s then return false end
-        if not is_word_byte(string.byte(hay, s - 1)) and not is_word_byte(string.byte(hay, e + 1)) then
-            return true
-        end
-        from = s + 1
-    end
+    return wordmatch.matches(string.lower(text), login)
 end
 
 function M.enabled()
@@ -95,20 +85,6 @@ end
 
 function M.rule_count() return #rules, skipped end
 
--- whole-word containment, every occurrence (the server's matchesWord): the chars
--- either side must be non-word, with the string's ends counting as non-word
-local function word_hit(hay, needle)
-    local from = 1
-    while true do
-        local s, e = string.find(hay, needle, from, true)
-        if not s then return false end
-        if not is_word_byte(string.byte(hay, s - 1)) and not is_word_byte(string.byte(hay, e + 1)) then
-            return true
-        end
-        from = s + 1
-    end
-end
-
 -- does any account rule match this merged line? `platform` is "kick" | "youtube",
 -- `channels` a list of lowercase names the line is "in" (the source's channel and
 -- the twitch tab it landed in): a rule with a channel list needs one to match.
@@ -132,7 +108,7 @@ function M.rules_hit(text, platform, channels)
             end
             if r.kind == "phrase" then
                 if string.find(hay, r.pattern, 1, true) then return true end
-            elseif word_hit(hay, r.pattern) then
+            elseif wordmatch.matches(hay, r.pattern) then
                 return true
             end
         end
@@ -148,6 +124,8 @@ function M.fields(text, sender, reply_user, platform, channels)
     local me = senders.own_login
     local has_me = type(me) == "string" and me ~= ""
     if has_me and type(sender) == "string" and string.lower(sender) == me then return nil end
+    -- the no-pings list: their line shows, it never pings you
+    if nopings.is(platform, sender) then return nil end
     local hit = false
     if has_me then
         hit = M.matches(text, me)

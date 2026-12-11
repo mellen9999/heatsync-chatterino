@@ -12,6 +12,7 @@ local sync = require("account_sync")
 local inventory = require("inventory")
 local senders = require("senders")
 local store = require("store")
+local nopings = require("nopings")
 local u = require("cmdutil")
 
 local M = {}
@@ -206,6 +207,68 @@ local function mutelist_command(ctx)
     end)
 end
 
+-- ----- no-pings -----
+-- local first (works logged out, and is the whole truth then); logged in it is also filed on your
+-- account, where the site, extension, desktop app and terminal client honour it. needs a platform:
+-- the server keys a person by platform + name, and the plugin only builds the kick/youtube lines.
+local function noping_args(ctx, usage)
+    local name = ctx.words[2]
+    local plat = ctx.words[3] and nopings.PLATFORMS[string.lower(ctx.words[3])]
+    if not nopings.valid_name(name) or not plat then
+        u.sysmsg(ctx, usage)
+        return nil
+    end
+    return string.lower(name), plat
+end
+
+local TW_NOTE = " · a twitch ping is chatterino's own: silence it in chatterino's highlight settings"
+
+local function noping_command(ctx)
+    local name, plat = noping_args(ctx, "usage: /hsnoping <user> <twitch|kick|yt> · their lines stay, but never ping you")
+    if not name then return end
+    if name == senders.own_login then return u.sysmsg(ctx, "you can't no-ping yourself") end
+    local fresh = nopings.add(plat, name)
+    local tail = plat == "twitch" and TW_NOTE or ""
+    if not (account.logged_in() and account.has_scope("account")) then
+        return u.sysmsg(ctx, (fresh and "no pings from " or "already no pings from ") .. name .. " on " .. plat ..
+            " · /hsunnoping " .. name .. " " .. plat .. " to undo" .. tail)
+    end
+    account.request("Post", "/ping-ignores", { username = name, platform = plat }, function(data, err, status, ebody)
+        if type(data) ~= "table" then
+            return u.sysmsg(ctx, "no pings from " .. name .. " on " .. plat .. " here, but your account didn't take it: " ..
+                account.explain(status, ebody, err, { [409] = "your no-pings list is full" }))
+        end
+        u.sysmsg(ctx, "no pings from " .. name .. " on " .. plat .. " · /hsunnoping " .. name .. " " .. plat .. " to undo" .. tail)
+        sync.nopings_changed()
+    end)
+end
+
+local function unnoping_command(ctx)
+    local name, plat = noping_args(ctx, "usage: /hsunnoping <user> <twitch|kick|yt>")
+    if not name then return end
+    local was = nopings.remove(plat, name)
+    if not (account.logged_in() and account.has_scope("account")) then
+        return u.sysmsg(ctx, was and (name .. " can ping you again on " .. plat) or (name .. " wasn't on your no-pings list here"))
+    end
+    account.request("Delete", "/ping-ignores/" .. net.percent_encode(name) .. "?platform=" .. plat, nil, function(data, err, status, ebody)
+        if type(data) ~= "table" then
+            if status == 404 and was then return u.sysmsg(ctx, name .. " can ping you again on " .. plat) end
+            return u.sysmsg(ctx, account.explain(status, ebody, err, { [404] = name .. " wasn't on your no-pings list" }))
+        end
+        u.sysmsg(ctx, name .. " can ping you again on " .. plat)
+        sync.nopings_changed()
+    end)
+end
+
+local function nopinglist_command(ctx)
+    local names = nopings.names()
+    if #names == 0 then return u.sysmsg(ctx, "no no-pings · /hsnoping <user> <twitch|kick|yt>") end
+    local shown = {}
+    for i = 1, math.min(#names, 30) do shown[i] = names[i] end
+    u.sysmsg(ctx, tostring(#names) .. " no-pings: " .. table.concat(shown, " ") ..
+        (#names > #shown and (" … +" .. tostring(#names - #shown)) or ""))
+end
+
 -- ----- follow -----
 local function follow_command(ctx, verb)
     local usage = "usage: /hs" .. (verb == "Post" and "follow" or "unfollow") .. " <user>"
@@ -324,6 +387,9 @@ function M.register()
     c2.register_command("/hsmute", mute_command)
     c2.register_command("/hsunmute", unmute_command)
     c2.register_command("/hsmutelist", mutelist_command)
+    c2.register_command("/hsnoping", noping_command)
+    c2.register_command("/hsunnoping", unnoping_command)
+    c2.register_command("/hsnopinglist", nopinglist_command)
     c2.register_command("/hsfollow", function(ctx) follow_command(ctx, "Post") end)
     c2.register_command("/hsunfollow", function(ctx) follow_command(ctx, "Delete") end)
 end

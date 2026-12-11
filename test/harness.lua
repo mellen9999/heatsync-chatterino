@@ -5676,6 +5676,47 @@ do
     check(mutes.account_count() == 0 and not mutes.enabled(), "mutes: empty pull → account mutes off again")
     check(select(1, sync.counts()) == 0, "mutes: counts follow the pull")
 
+    -- ---- no-pings: their lines show, they never ping you ----
+    do
+        local nopings = require("nopings")
+        local mention_ = require("mention")
+        reset_out(); run("/hsnoping bob")
+        check(says("usage: /hsnoping") and find_req("/api/cli/ping-ignores") == nil, "nopings: a platform is needed, nothing is sent")
+        reset_out(); run("/hsnoping mellen kick")
+        check(says("can't no-ping yourself") and find_req("/api/cli/ping-ignores") == nil, "nopings: not yourself")
+        reset_out(); run("/hsnoping Bob kick")
+        do
+            local r = find_req("/api/cli/ping-ignores")
+            check(r and r.method == "POST" and r.payload:find('"platform":"kick"', 1, true) and r.payload:find('"username":"bob"', 1, true),
+                "nopings: logged in, it is filed on the account (lowercased, platform named)")
+            check(nopings.is("kick", "bob") and not nopings.is("twitch", "bob"), "nopings: the local list takes it at once, on that platform only")
+            http_error("/api/cli/ping-ignores", 409, { error_code = "list_full" })
+            check(says("your account didn't take it") and says("full") and nopings.is("kick", "bob"), "nopings: a full account list is said, the local entry stays")
+        end
+        -- the highlight on a merged line is what it can stop
+        senders.own_login = "mellen"
+        check(mention_.fields("hey mellen look", "bob", nil, "youtube", {}) ~= nil, "nopings: the same chatter on another platform still pings")
+        check(mention_.fields("hey mellen look", "bob", nil, "kick", {}) == nil, "nopings: a no-pinged chatter's line never gets the mention look")
+        check(mention_.fields("hey mellen look", "BOB", nil, "kick", {}) == nil, "nopings: the name is compared in lowercase")
+        check(mention_.fields("hey mellen look", "alice", nil, "kick", {}) ~= nil, "nopings: everyone else still pings")
+        -- the account's list is read, never written to disk
+        sync.pull_nopings()
+        http_answer("/api/cli/ping-ignores", { ignores = { { username = "acctperson", platform = "youtube" }, { username = "bad name!", platform = "kick" }, { username = "x", platform = "nope" } } })
+        check(nopings.is("youtube", "acctperson") and select(2, nopings.count()) == 1, "nopings: the account's list is pulled, junk rows dropped")
+        local raw = net.read_data("nopings.txt")
+        check(type(raw) == "string" and raw:find("acctperson", 1, true) == nil and raw:find("bob", 1, true) ~= nil, "nopings: only the local list is on disk")
+        reset_out(); run("/hsnopinglist")
+        check(says("bob@kick") and says("acctperson@youtube"), "nopings: /hsnopinglist names both lists")
+        reset_out(); run("/hsunnoping bob kick")
+        do
+            local r = find_req("/api/cli/ping-ignores/bob")
+            check(r and r.method == "DELETE" and r.url:find("?platform=kick", 1, true), "nopings: /hsunnoping DELETEs with the platform")
+            http_answer("/api/cli/ping-ignores/bob", { ok = true })
+            check(says("bob can ping you again on kick") and not nopings.is("kick", "bob"), "nopings: undone locally and on the account")
+        end
+        nopings.set_account(nil)
+    end
+
     -- ---- emote blocks: sync by hash; merge on pull; unknown hash stays local ----
     do
         check(net.parse_emote_row({ name = "a", url = "https://x/a.webp", hash = "abcd1234" }).hash == "abcd1234"

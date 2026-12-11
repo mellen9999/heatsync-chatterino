@@ -2,6 +2,7 @@
 --   /api/cli/mutes         → mutes.set_account   (collapse through the community-mute path)
 --   /api/cli/emote-blocks  → store.set_hash_blocks (hidden in render + tab-complete, by hash)
 --   /api/cli/mention-rules → mention.set_rules   (highlights on merged kick/youtube lines)
+--   /api/cli/ping-ignores  → nopings.set_account (people whose merged lines never ping you)
 --   /api/cli/following     → a small id set for the card's "following"
 -- one pull on login/boot, then every ~5 minutes. read-only except the helpers the
 -- commands call after a change. everything is shape-checked: a wrong-shaped answer
@@ -11,6 +12,7 @@ local account = require("account")
 local mutes = require("mutes")
 local store = require("store")
 local mention = require("mention")
+local nopings = require("nopings")
 
 local M = {}
 
@@ -20,7 +22,7 @@ local FOLLOW_TTL_S = 300
 
 M.on_mutes_changed = nil -- fn(): render's back-pass over open channels
 
-local counts = { mutes = 0, blocks = 0, rules = 0, regex_skipped = 0 }
+local counts = { mutes = 0, blocks = 0, rules = 0, regex_skipped = 0, nopings = 0 }
 local last_v = nil
 local last_sig = nil
 local told_scope = false
@@ -114,6 +116,26 @@ function M.pull_rules(done)
     end)
 end
 
+-- ----- no-pings -----
+-- an older server without the route answers 404: not an error, the local list stands
+function M.pull_nopings(done)
+    account.request("Get", "/ping-ignores", nil, function(data, err, status, ebody)
+        local ok = type(data) == "table" and type(data.ignores) == "table"
+        if ok then
+            counts.nopings = nopings.set_account(data.ignores)
+        elseif status ~= 404 then
+            scope_hint(status, ebody)
+            net.log_warn("account no-pings pull failed: " .. tostring(status or err))
+        end
+        if done then done(ok, status, ebody, err) end
+    end)
+end
+
+-- a no-pings add/remove just succeeded: show it now, the pull confirms it
+function M.nopings_changed()
+    M.pull_nopings()
+end
+
 -- ----- following -----
 local function follow_id(v)
     if type(v) == "number" and v == v and v > 0 and v < 1e15 then return string.format("%d", math.floor(v)) end
@@ -173,7 +195,7 @@ function M.pull_all(force)
     -- one after another: three small requests, never a burst
     M.pull_mutes(force, function()
         M.pull_blocks(function()
-            M.pull_rules(function() pulling = false end)
+            M.pull_rules(function() M.pull_nopings(function() pulling = false end) end)
         end)
     end)
 end
@@ -188,7 +210,8 @@ function M.clear()
     mutes.set_account(nil)
     store.set_hash_blocks({})
     mention.set_rules({})
-    counts = { mutes = 0, blocks = 0, rules = 0, regex_skipped = 0 }
+    nopings.set_account(nil)
+    counts = { mutes = 0, blocks = 0, rules = 0, regex_skipped = 0, nopings = 0 }
     last_v, last_sig, following, pulling, told_scope = nil, nil, nil, false, false
     if M.on_mutes_changed then pcall(M.on_mutes_changed) end
 end
@@ -196,7 +219,7 @@ end
 function M.summary()
     if not account.logged_in() then return nil end
     return tostring(counts.mutes) .. " mutes · " .. tostring(counts.blocks) .. " emote blocks · " ..
-        tostring(counts.rules) .. " mention rules" ..
+        tostring(counts.rules) .. " mention rules · " .. tostring(counts.nopings) .. " no-pings" ..
         (counts.regex_skipped > 0 and (" (" .. tostring(counts.regex_skipped) .. " regex skipped)") or "")
 end
 
