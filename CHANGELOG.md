@@ -1,0 +1,109 @@
+# changelog
+
+what changed in each release, newest first. every dated `## x.y.z` heading has a matching tag and github release.
+
+## 1.19.0 - 2026-12-11
+
+### new
+
+- lines, tab-complete, `/hsemotes` and `/hsfind` follow the site's emote rules, so what you see here matches heatsync.org. picker tiles say who sees each emote
+- `/hsnoping`, `/hsunnoping`, `/hsnopinglist`: a chatter's merged kick and youtube lines stay, but stop pinging you. synced with your account when you're logged in
+- a name mention pings you in any script, with or without the `@`
+- `/hsholiday` (off by default) puts the season's emotes first in tab-complete and the lists
+- kick and youtube lines wear the flame for senders known by their own platform account
+- a youtube room that hasn't gone live yet reads as upcoming, not retried or announced live
+
+### changed
+
+- an overlay emote name (`name0`) reads as an overlay, and tickets are stripped from lines
+- the limits of the plugin api are written down in `docs/api-limits.md`
+
+## 1.18.0 - 2026-11-30
+
+### changed
+
+- emote modifiers (`w!`, `h!`, `ffzX`…) attach to the emote the site's rules pick, each word's own side first. zero-width emotes say they draw inline
+
+### internal
+
+- the harness runs on every push and pr. the system commands are under test
+
+## 1.17.0 - 2026-11-28
+
+### new
+
+- the streamer's own heatsync emotes draw for everyone in a twitch room, the room's word first
+- `/hsblock` and `/hsunblock` say the same lines the site does
+
+## 1.16.1 - 2026-11-26
+
+### fixed
+
+- merged lines are de-duplicated per tab and source by their platform id, not through one shared ring
+
+## 1.16.0 - 2026-11-09
+
+### new
+
+- support rows for youtube superchats and memberships, and kick subs and kicks
+- `/hscard` shows pronouns
+- `./release.sh install` puts the zip build into chatterino, never a link to the checkout
+
+### fixed
+
+- the heat bar replaces the flame on a name, never both
+- exact-emote blocks apply on merged kick and youtube lines
+- the go-live label is readable on its row
+- the readme, security policy and contributing guide say what's true
+
+## 1.15.0 - 2026-11-07
+
+### new
+
+- `/hslayout` opens a heatsync.org/m share link, or builds one for this tab
+- notice rows (events, pin, mentions) come from heatsync's palette
+
+### fixed
+
+- `/hsbadges` is gone — it doubled chatterino's own badge
+- local blocks key by the exact emote, never the name. old name blocks migrate
+- `/hsmulti auto off` un-merges auto-merged tabs, and `/hspin on` fetches pins for open tabs
+
+## 1.14.0 - 2026-10-31
+
+### new
+
+- optional heatsync login with `/hslogin`: notes (`/hsnote`), mutes, follows, pinning and emote blocks synced to your account, mention rules on merged lines
+- the token only ever goes to heatsync.org, never on the socket, and is scrubbed from logs and chat. it renews itself
+
+## 1.13.0 - 2026-10-30
+
+### new
+
+- `/hsgif`: heatsync's gif library as a click-to-insert grid
+- inline images and link previews, opt-in, loaded through heatsync (`/hsimages`, `/hspreviews`)
+- community mutes collapse muted chatters' lines (`/hsmutes`)
+- heat bars and sub-flair badges before names, heatsync name colors on merged youtube lines
+- `/hscard` and a right-click card, with a link to the full user card
+- mention highlights on merged kick and youtube lines
+- game and title change lines for open twitch tabs
+- the last ~50 lines of history when a kick or youtube source is merged
+- one-zip install and `release.sh`
+
+## 1.12.0 and earlier
+
+before the github releases:
+
+- 1.12: inline images
+- 1.11: heat bars, sub flair, name colors, user card, history backfill
+- 1.10: the channel's pinned message; emote modifiers attach to their emote; game and title lines and chat spikes for linked sources
+- 1.9: right-click menu; kick and youtube emotes and sender emotes in multichat
+- 1.7–1.8: `/hschat` searches chat history, `/hslive` go-live status, `/hsinv` browses anyone's emotes, results are paged
+- 1.5: richer `/hslogs`; the channel signal to heatsync is on by default, opt-out
+- 1.4: emote picker, search across every provider, `/hshot`, `/hswhois`, auto-multichat
+- 1.1: multichat — kick and youtube chat merged into twitch tabs
+- 1.0: the flame on heatsync users, local emote blocks
+- 0.9: websocket live sync, inline emote rendering, sender sets, threadlinks, moments and logs
+- 0.4: refresh race fixed, auto-refresh, hardening
+- 0.3.0: own emotes surface high-use first, search cache capped, parsing made defensive
+- 0.2.0: tab-completes your own heatsync inventory first, then 7tv global by popularity

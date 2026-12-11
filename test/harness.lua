@@ -6527,5 +6527,8 @@ end
 -- ===== the site's contract vectors (law, marks, tickets, mention match, kick leg): test/vectors.lua =====
 dofile(PLUGIN .. "/test/vectors.lua")(check, PLUGIN, host_os)
 
+-- ===== the readme matches the plugin: test/readme.lua =====
+dofile(PLUGIN .. "/test/readme.lua")(check, PLUGIN, host_os, commands)
+
 print(failures == 0 and "\nALL PASS" or ("\n" .. failures .. " FAILURES"))
 host_os.exit(failures == 0 and 0 or 1)
