@@ -202,7 +202,7 @@ local function run(check, plugin, host_os)
             browse = { "kind", "name", "world", "room", "who", "recents", "usage", "blocked", "suggestOwn", "favorites", "season", "variants", "expect" },
         }
         local OFFER_PART = { "room", "catalog", "emoji", "usage", "pop", "blocked", "suggestOwn", "favorites", "emojiFirst", "emojiExact", "season", "variants" }
-        local SESSION_NA = "the plugin never rewrites or ships an outgoing line: chatterino sends natively and the privacy invariant is that the plugin never broadcasts what you post, so there is no sendLine / editLine to run"
+        local SESSION_NA = "chatterino's plugin api has no hook on the line you send (its one event is tab-complete), so the plugin never sees or rewrites an outgoing line: there is no sendLine / editLine to run"
 
         local function offer_ctx(w, who, part)
             local person = w.person(who)
@@ -360,7 +360,7 @@ local function run(check, plugin, host_os)
         end
         check(bad == 0 and #file.strip >= 10, "ticket vectors: " .. #file.strip .. " strip cases hold")
         for _, c in ipairs(file.put) do
-            na("ticket put", c.name, "the plugin never ships a line, so it never puts a ticket on one (only the sender can: nobody can attach pictures to another's line)")
+            na("ticket put", c.name, "chatterino's plugin api has no hook on the line you send, so the plugin can't put a ticket on it (only the sender can: nobody can attach pictures to another's line)")
         end
     end
 

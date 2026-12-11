@@ -11,11 +11,14 @@
 --                   a timer in init, never per message)
 --   L:put(key, v)   write straight in (a ws push) — only for keys we hold
 --   fetch(keys, done) must call done(results) with results[key] = value|false,
---   or done(nil) on any failure (the batch is then retried after fail_ttl)
+--   or done(nil) on any failure (the batch is then retried after fail_ttl).
+--   results[key] = M.RETRY fails just that key (retried after fail_ttl) when the
+--   rest of the batch did land
 --   L.on_loaded(key, value) fires per key after a fetch lands
 local net = require("net")
 
 local M = {}
+M.RETRY = {} -- a per-key failure inside a batch that otherwise landed
 local L = {}
 L.__index = L
 
@@ -121,10 +124,16 @@ function L:flush()
         end
         for _, k in ipairs(keys) do
             local v = results[k]
-            if v == nil then v = false end
-            self:store(k, v)
-            settled(k)
-            if self.on_loaded then pcall(self.on_loaded, k, v) end
+            if v == M.RETRY then
+                local e = self.cache[k]
+                self:store(k, e and e.v or false, self.ttl - self.fail_ttl)
+                settled(k)
+            else
+                if v == nil then v = false end
+                self:store(k, v)
+                settled(k)
+                if self.on_loaded then pcall(self.on_loaded, k, v) end
+            end
         end
     end)
     if not ok then self.inflight = false end

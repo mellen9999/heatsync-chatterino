@@ -6,7 +6,8 @@
 -- draw as nothing), then maybe the dup-bypass char U+E0000, inside a /me wrapper if there is one:
 --   [\1ACTION ]text[ TICKET][ U+E0000][\1]
 -- every client takes it off every line it reads. the other half (put: a sender adding one) is the
--- sender's; the plugin never ships a line, so the vectors' `put` cases are n/a here.
+-- sender's; chatterino's plugin api has no hook on an outgoing line, so the vectors' `put` cases are
+-- n/a here. ticketpicks.lua asks the server what a ticket holds.
 local M = { SPACE = 240 ^ 3 }
 
 local BASE, RADIX = 0xE0100, 240

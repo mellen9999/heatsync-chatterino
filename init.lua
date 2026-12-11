@@ -18,6 +18,7 @@ local seventv = require("seventv")
 local law = require("law")
 local lawctx = require("lawctx")
 local senders = require("senders")
+local ticketpicks = require("ticketpicks")
 local ws = require("ws")
 local render = require("render")
 local commands = require("commands")
@@ -375,6 +376,7 @@ if caps.later then
         if inventory.boot_failed_at then login_and_refresh_tick() end
     end)
     net.every(2 * 1000, senders.flush)
+    net.every(2 * 1000, ticketpicks.flush)
     -- account: renew a token near its end + re-pull mutes/blocks/rules (no-op logged out)
     if caps.account then net.every(5 * 60 * 1000, account_sync.tick) end
     -- cosmetic lookup batches (heat bars, sub flair, name colors, community mutes): one request

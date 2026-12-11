@@ -15,6 +15,7 @@ local senders = require("senders")
 local room = require("room")
 local lawdata = require("lawdata")
 local ticket = require("ticket")
+local ticketpicks = require("ticketpicks")
 local store = require("store")
 local ws = require("ws")
 local heat = require("heat")
@@ -569,6 +570,24 @@ local function do_line(ch, msg, hint, text)
     M.replaced_count = M.replaced_count + 1
 end
 
+-- the picks ticket `n` holds, or nil when its answer isn't in yet (the line shows plain and is redrawn
+-- when it lands) or there is none. a ticket proves the sender uses heatsync, so it earns
+-- the flame the same as a sender we saw post an emote
+local function ticket_picks(login, n)
+    local id = ticket.id(n)
+    local picks = id and ticketpicks.resolve(id)
+    if type(picks) ~= "table" then return nil end
+    senders.note_hs(login)
+    return picks
+end
+
+-- the sender's map with a ticket's picks over it, for this one line: a ticket's words are that line's
+-- picks, not the sender's inventory, so nothing is stored on the sender
+local function with_picks(sender_map, picks)
+    if type(sender_map) ~= "table" then return picks end
+    return setmetatable({}, { __index = function(_, k) return picks[k] or sender_map[k] end })
+end
+
 local function do_process(ch, msg, hint)
     local login = msg.login_name
     if type(login) ~= "string" or login == "" then return end
@@ -601,14 +620,22 @@ local function do_process(ch, msg, hint)
     -- twitch login_name is already canonical-lowercase; no string.lower alloc
     local sender_map = senders.resolve(login, msg.user_id)
     if sender_map == false then sender_map = nil end
+    -- a line sent by someone signed out of heatsync ends in an invisible ticket (the picks they filed):
+    -- take it off every line we rebuild, the way every client does, and draw what it holds
+    local ticketed = false
+    if string.find(text, "\243\160", 1, true) and login ~= senders.own_login then
+        local n = select(2, ticket.strip(text))
+        if n then
+            ticketed = true
+            local picks = ticket_picks(login, n)
+            if picks and next(picks) ~= nil then sender_map = with_picks(sender_map, picks) end
+        end
+    end
     -- the room's set answers first (emote law: a typed word is the room's emote);
     -- the sender's own set answers what the room doesn't hold
     local room_map = room.map(msg.channel_name)
     local read = nil
     if room_map or sender_map then read = lawdata.reader(room_map or nil, sender_map) end
-    -- a line sent by someone signed out of heatsync ends in an invisible ticket (the picks they filed):
-    -- take it off every line we rebuild, the way every client does
-    local ticketed = string.find(text, "\243\160", 1, true) ~= nil and select(2, ticket.strip(text)) ~= nil
 
     -- rebuild if the message has renderable HS content, OR the sender is a
     -- known HS user with the flame on, OR the sender has a chatterino badge,
@@ -813,6 +840,23 @@ function M.backpass_preview(url)
     end
 end
 
+-- a ticket's picks just landed: rebuild the recent lines that carry it, in every hooked channel
+function M.backpass_ticket(id)
+    if not M.started then return end
+    for _, h in pairs(hooked) do
+        pcall(function()
+            if not h.ch:is_valid() then return end
+            for _, msg in ipairs(h.ch:message_snapshot(BACKPASS_DEPTH)) do
+                local text = msg.message_text
+                if type(text) == "string" and string.find(text, "\243\160", 1, true) then
+                    local n = select(2, ticket.strip(text))
+                    if n and ticket.id(n) == id then process(h.ch, msg, nil) end
+                end
+            end
+        end)
+    end
+end
+
 -- an account-mute change: re-run every hooked channel's recent lines
 function M.backpass_all()
     if not M.started then return end
@@ -904,6 +948,7 @@ function M.start()
     flair.set_on_loaded(function(login) M.backpass(login) end)
     images.on_loaded = function(url) M.backpass_url(url) end
     mutes.set_on_loaded(function(channel) M.backpass_channel(channel) end)
+    ticketpicks.set_on_loaded(function(id) M.backpass_ticket(id) end)
     previews.on_ready = function(url) M.backpass_preview(url) end
     images.on_settled = function(url) previews.thumb_settled(url) end
     inventory.on_change = function()

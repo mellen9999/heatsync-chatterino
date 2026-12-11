@@ -6,8 +6,9 @@
 --   OFFER   what tab, `:` and picker search list  offer / extend_offer / browse
 --   SEND    what a typed word would ship          send_word (the tile mark reads it; see mark.lua)
 --
--- not here: sendLine / editLine (what a send ships: refs, tokens, per-leg wire text). the plugin never
--- rewrites or ships an outgoing line, chatterino sends natively, so the `session` vector cases are n/a.
+-- not here: sendLine / editLine (what a send ships: refs, tokens, per-leg wire text). chatterino's
+-- plugin api has no hook on the line you send (docs/api-limits.md), so the plugin never sees or
+-- rewrites an outgoing line and the `session` vector cases are n/a.
 --
 -- an emote is its PICTURE (`provider:id`); a name is only a label. an Emote is a table
 -- { key, name, provider, id, zeroWidth?, pop?, pic?, hash?, season? } (plugin rows carry url/w/h too).

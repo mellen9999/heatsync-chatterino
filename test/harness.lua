@@ -457,8 +457,111 @@ chan.appended_cb(mticket2, nil)
 check(#chan.replaced == 7, "ticket: a plain line with a ticket is rebuilt too")
 local rm = require("room")
 check(rm.map("bad name!") == nil and rm.map("") == nil and rm.map(nil) == nil, "room: a bad channel name asks nothing")
-for i = 7, 3, -1 do chan.replaced[i] = nil end
-for _ = 1, 6 do chan.msgs[#chan.msgs] = nil end
+
+-- ===== other people's emote tickets: GET /api/emote-tickets/<id> draws the sender's picks =====
+local msgs_before_tickets = #chan.msgs
+do
+    local tp = require("ticketpicks")
+    local function pics(n0)
+        local out = {}
+        for i = n0 + 1, #chan.replaced do
+            for _, e in ipairs(chan.replaced[i].new.init.elements) do
+                if type(e) == "table" and e.type == "scaling-image" then out[#out + 1] = e.images.i1.url end
+            end
+        end
+        return out
+    end
+    local function line(login, text)
+        local m = fake_msg(login, "", text)
+        chan.msgs[#chan.msgs + 1] = m
+        chan.appended_cb(m, nil)
+        return m
+    end
+    -- ticket n as it rides a line: a space + three selectors; and its id in the url
+    local function tk(n) return utf8.char(0xE0100 + n // 57600, 0xE0100 + (n // 240) % 240, 0xE0100 + n % 240) end
+    local tid = require("ticket").id
+    local T5, T6, T7 = tk(5001), tk(5002), tk(5003)
+    local I5, I6, I7 = tid(5001), tid(5002), tid(5003)
+    -- the two ticket lines earlier in this file asked about ticket 5: settle them so they don't ride along
+    tp.flush()
+    while http_error("/api/emote-tickets/", 404, { error = "not_found" }) do end
+    advance(500)
+    local n0 = #chan.replaced
+
+    -- unknown ticket: the line is rebuilt with the ticket off and nothing drawn; the lookup is queued, not sent per line
+    line("tickguy", "hi TickPog " .. T5)
+    check(#chan.replaced == n0 + 1 and #pics(n0) == 0, "tickets: before the answer the line is plain, ticket off")
+    local function asked(id)
+        for _, r in ipairs(http_queue) do if r.url:find("/api/emote-tickets/" .. id, 1, true) then return true end end
+        return false
+    end
+    check(not asked(I5), "tickets: a line alone sends no request (the beat does)")
+    line("tickguy2", "yo TickPog " .. T5)
+    tp.flush()
+    local reqs = 0
+    for _, r in ipairs(http_queue) do if r.url:find("/api/emote-tickets/" .. I5, 1, true) then reqs = reqs + 1 end end
+    check(reqs == 1, "tickets: two lines with one ticket ask once")
+    local url = http_answer("/api/emote-tickets/" .. I5, { refs = {
+        TickPog = { p = "hs", id = "hashtick1", url = "https://cdn.heatsync.org/e/900.webp" },
+        ["bad word"] = { p = "7tv", id = "x", url = "https://cdn.7tv.app/emote/x/1x.webp" },
+        NoUrl = { p = "7tv", id = "y" },
+        Zed = { p = "7tv", id = "01ZZZZ", url = "https://cdn.7tv.app/emote/01ZZZZ/1x.webp", z = true },
+    } })
+    check(url == "https://heatsync.org/api/emote-tickets/" .. I5, "tickets: the public url, by base-36 id")
+    check(LAST_REQ.headers.Authorization == nil, "tickets: the lookup carries no token")
+    advance(500) -- the coalesced back-pass
+    local got = pics(n0 + 2)
+    check(#got == 2 and got[1] == "https://cdn.heatsync.org/e/900.webp" and got[2] == "https://cdn.heatsync.org/e/900.webp",
+        "tickets: both lines redraw with the sender's pick once it lands")
+    check(senders.is_known_hs("tickguy") and senders.is_known_hs("tickguy2"), "tickets: a ticketed sender is a known heatsync user (the flame)")
+    check(senders.resolve("tickguy") ~= nil and next(senders.resolve("tickguy")) == nil, "tickets: the pick is that line's, not stored on the sender")
+    local nb = #chan.replaced
+    line("tickguy", "TickPog but no ticket")
+    check(#chan.replaced == nb, "tickets: a later line of theirs without the ticket draws nothing")
+
+    -- a new line carrying a known ticket draws at once, no second request
+    nb = #chan.replaced
+    line("tickguy3", "TickPog " .. T5)
+    check(#pics(nb) == 1, "tickets: a cached ticket draws on the first look")
+    tp.flush()
+    check(not http_answer("/api/emote-tickets/" .. I5, { refs = {} }), "tickets: a cached ticket is not asked again")
+    -- the sender's own words are not stolen: a word the ticket doesn't hold stays text
+    nb = #chan.replaced
+    line("tickguy3", "Other " .. T5)
+    check(#pics(nb) == 0, "tickets: only the ticket's words draw")
+
+    -- a hello ticket: sender uses heatsync, line stays plain
+    line("hellouser", "plain " .. T6)
+    tp.flush()
+    http_answer("/api/emote-tickets/" .. I6, { refs = {} })
+    advance(500)
+    check(senders.is_known_hs("hellouser"), "tickets: a hello ticket makes the sender a known heatsync user")
+
+    -- 404: plain forever, asked once
+    line("deaduser", "ghost " .. T7)
+    tp.flush()
+    check(http_error("/api/emote-tickets/" .. I7, 404, { error = "not_found" }), "tickets: a dead id asks once")
+    advance(500)
+    check(not senders.is_known_hs("deaduser"), "tickets: no such ticket is no flame")
+    line("deaduser", "ghost " .. T7)
+    tp.flush()
+    check(not http_answer("/api/emote-tickets/" .. I7, { refs = {} }), "tickets: a 404 stays plain, not retried")
+
+    -- hostile answers are bounded
+    local fat = {}
+    for i = 1, 200 do fat["W" .. i] = { p = "hs", id = "hashfat" .. i, url = "https://cdn.heatsync.org/e/" .. i .. ".webp" } end
+    local parsed = tp.parse(fat)
+    local cnt = 0
+    for _ in pairs(parsed) do cnt = cnt + 1 end
+    check(cnt <= 40, "tickets: at most 40 picks of one ticket are read")
+    check(next(tp.parse("nope")) == nil and next(tp.parse(nil)) == nil, "tickets: a non-table answer reads as no picks")
+    check(tp.resolve("not-an-id") == false and tp.resolve("TOOLONGID") == false and tp.resolve(7) == false, "tickets: a malformed id asks nothing")
+    -- the clock moved past a sender-batch beat: settle what it sent, so the senders tests below start clean
+    advance(2500)
+    while http_answer("/api/users/emotes/batch", { sets = {} }) do end
+end
+for i = #chan.replaced, 3, -1 do chan.replaced[i] = nil end
+for _ = 1, 6 + (#chan.msgs - msgs_before_tickets) do chan.msgs[#chan.msgs] = nil end
 rm.clear()
 
 -- unknown sender queued → batch flush resolves → back-pass renders their emote
@@ -6522,6 +6625,30 @@ do
     -- /hsclear says what it emptied (last: later blocks do not depend on the caches)
     txt = say("/hsclear")
     check(has(txt, "caches cleared") and has(txt, "sender") and has(txt, "mute"), "cmd_system: /hsclear names the caches it cleared")
+end
+
+-- ===== a ticket lookup that failed is asked again after a short wait (moves the clock: last) =====
+do
+    local tp = require("ticketpicks")
+    local function tk(n) return utf8.char(0xE0100 + n // 57600, 0xE0100 + (n // 240) % 240, 0xE0100 + n % 240) end
+    local I8 = require("ticket").id(5004)
+    local function line(login, text)
+        local m = fake_msg(login, "", text)
+        chan.msgs[#chan.msgs + 1] = m
+        chan.appended_cb(m, nil)
+    end
+    line("flakyuser", "FlakyPog " .. tk(5004))
+    tp.flush()
+    http_fail("/api/emote-tickets/" .. I8)
+    advance(500)
+    line("flakyuser", "FlakyPog " .. tk(5004))
+    tp.flush()
+    check(not http_answer("/api/emote-tickets/" .. I8, { refs = {} }), "tickets: a failure is not retried at once")
+    advance(40 * 1000)
+    line("flakyuser", "FlakyPog " .. tk(5004))
+    tp.flush()
+    check(http_answer("/api/emote-tickets/" .. I8, { refs = { FlakyPog = { p = "hs", id = "hashflak1", url = "https://cdn.heatsync.org/e/901.webp" } } }) ~= nil,
+        "tickets: a failed ticket is asked again after a short wait")
 end
 
 -- ===== the site's contract vectors (law, marks, tickets, mention match, kick leg): test/vectors.lua =====

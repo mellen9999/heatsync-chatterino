@@ -2,6 +2,12 @@
 
 what changed in each release, newest first. every dated `## x.y.z` heading has a matching tag and github release.
 
+## unreleased
+
+### new
+
+- a line from someone signed out of heatsync draws the emotes they picked, and they wear the flame like any heatsync user (their invisible ticket is looked up on heatsync.org; nothing about you is sent)
+
 ## 1.19.0 - 2026-12-11
 
 ### new

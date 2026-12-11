@@ -20,6 +20,7 @@ local account = require("account")
 local sync = require("account_sync")
 local u = require("cmdutil")
 local pin = require("pin")
+local ticketpicks = require("ticketpicks")
 
 local M = {}
 
@@ -73,6 +74,7 @@ function M.register(get_login)
     c2.register_command("/hsclear", function(ctx)
         seventv.clear()
         senders.clear()
+        ticketpicks.clear()
         room.clear()
         heat.clear()
         flair.clear()
@@ -81,7 +83,7 @@ function M.register(get_login)
         mutes.clear()
         gifs.clear()
         previews.clear()
-        u.sysmsg(ctx, "search, sender, heat, flair, color, image, preview and mute caches cleared")
+        u.sysmsg(ctx, "search, sender, ticket, heat, flair, color, image, preview and mute caches cleared")
     end)
 
     -- pinned message: on|off toggles the 📌 line (view); `clear` removes the pin

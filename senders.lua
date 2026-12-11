@@ -124,6 +124,19 @@ function M.is_known_hs(login)
     return hit ~= nil and type(hit.map) == "table"
 end
 
+-- a line of theirs carried an emote ticket: they use heatsync (signed out of it), so they are known
+-- to be, which earns the flame. a set we already hold is left as it is; one we don't gets an empty
+-- one (a ticket's own words draw for that line alone, see render.lua)
+function M.note_hs(login)
+    if type(login) ~= "string" or login == "" then return end
+    if M.own_login and login == M.own_login then return end
+    local hit = fresh(login)
+    if hit and type(hit.map) == "table" then return end
+    put(login, {})
+    -- not on_loaded: nothing about their lines changed except the flame, and the line that told us
+    -- is the one being drawn now
+end
+
 -- a single chatter's emote set (from the untrusted batch endpoint or a live
 -- broadcast flood) is bounded the same way the own inventory is — so a hostile
 -- response can't blow memory building one sender's map.
