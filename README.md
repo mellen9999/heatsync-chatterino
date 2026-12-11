@@ -30,16 +30,18 @@ the plugin asks the chatterino binary what it can do at boot and degrades one fe
 ## features
 
 - **tab-complete** — your inventory first (usage-weighted), then the 7tv/bttv/ffz catalog. a leading `:` is optional
-- **inline emotes** — a word renders iff the channel's streamer set has it (everyone in the room sees it, heatsync or not) or the *sender's* heatsync inventory does, the room's first (the site's emote law). twitch tabs only. the catalog is for completion only, never rendering. click any emote the plugin draws to insert it. twitch emotes, badges and replies pass through untouched
+- **inline emotes** — a word renders iff the channel's streamer set has it (everyone in the room sees it, heatsync or not) or the *sender's* heatsync inventory does, the room's first (the site's emote law, v6, proven against the site's own test vectors). twitch tabs only. the catalog is for completion only, never rendering. click any emote the plugin draws to insert it. twitch emotes, badges and replies pass through untouched
 - **live sync** — add an emote on heatsync.org and it's usable here within seconds
 - **multichat** — kick and youtube chat merged into a twitch tab, tagged `[K]` / `[Y]`, with the last ~50 lines of history. auto-merges where a streamer publicly linked their accounts
-- **markers** — `>>id` threadlinks, 🔥 on heatsync users, heat bars and sub-flair badges before names, youtube name colors, mention highlights on merged lines
+- **markers** — `>>id` threadlinks, 🔥 on heatsync users (merged kick/youtube lines too, once a sender's line carried a heatsync emote), heat bars and sub-flair badges before names, youtube name colors, mention highlights on merged lines
+- **holiday emotes first** — opt-in (`/hsholiday`): in december the christmas emotes lead tab-complete and the lists, in october halloween
+- **no-pings list** — `/hsnoping <user>`: their merged kick/youtube lines stay, they stop pinging you
 - **pinned message**, **live status** (go-live, game and title changes), **moments** (chat spikes)
 - **community mutes**, **inline images**, **link previews**, **gifs** — see commands
 - **right-click → heatsync** — a chatter's emotes, logs, whois; block an emote (builds with plugin context menus)
 - **optional login** — synced notes, mutes, emote blocks, mention rules, follows, pinning
 
-can't do (needs a fork): settings ui, username paints, chatterino's own emote picker, anything needing the site's cookie session. zero-width overlays render as normal images (the tooltip says so) and emote modifiers (`w!`, `h!`, `ffzX`…) are read exactly as the site reads them, which emote each changes included, but named in the tooltip, not drawn: the plugin api has no layer or transform.
+can't do (needs a fork): settings ui, username paints, chatterino's own emote picker, anything needing the site's cookie session, themes (a plugin can't recolour chatterino, so `brand.lua` stays as it is). each api gap and what the plugin does instead: [docs/api-limits.md](docs/api-limits.md). zero-width overlays render as normal images (the tooltip says so) and emote modifiers (`w!`, `h!`, `ffzX`…) are read exactly as the site reads them, which emote each changes included, but named in the tooltip, not drawn: the plugin api has no layer or transform.
 
 ## commands
 
@@ -61,6 +63,7 @@ can't do (needs a fork): settings ui, username paints, chatterino's own emote pi
 | `/hslogin` · `/hslogout` | login (below) |
 | `/hsnote <user> [text\|-]` | private note on a chatter — view / set / clear (login) |
 | `/hsmute <user> [twitch\|kick\|yt]` · `/hsunmute` · `/hsmutelist` | your account's mutes (login) |
+| `/hsnoping <user> [twitch\|kick\|yt]` · `/hsunnoping` · `/hsnopinglist` | their lines never ping you (merged kick/youtube lines; login adds account sync) |
 | `/hsfollow <user>` · `/hsunfollow <user>` | follow on heatsync (login) |
 | `/hspin clear [kick:<slug>]` | remove the channel's pin (moderators, login). to pin: right-click a line → heatsync → pin message |
 | `/hshelp` · `/hsstatus` · `/hsrefresh` · `/hsclear` · `/hsdump` · `/hstest` | index · capability report · refetch inventory · clear caches · dump last message's elements · render self-test |
@@ -77,6 +80,7 @@ toggles — `/hs<name> on|off`:
 | `backfill` | load a merged source's last ~50 lines | on |
 | `pin` | the channel's heatsync pin as a 📌 line | on |
 | `archive` | tell heatsync which public twitch channel you watch so it archives it | on |
+| `holiday` | the season's emotes first in tab-complete, `/hsemotes`, `/hsfind` | off |
 | `live` | 🔴/⚫ for linked kick/youtube, 🎮/📝 game and title changes (also open twitch tabs) | off |
 | `moments` | 🔥 line when a chat spikes | off |
 | `mutes` | collapse lines from chatters the channel's community muted | off |
@@ -117,6 +121,7 @@ what leaves chatterino:
 no build step, lua 5.4. a headless harness stubs the chatterino api and drives the real modules (including fuzzed input and fixtures from real heatsync.org responses); it strips `os` like chatterino does:
 
 ```
+scripts/sync-vectors.sh   # re-vendor the site's vectors (test/fixtures, sha256-pinned)
 lua5.4 test/harness.lua
 TIER=t1 lua5.4 test/harness-degrade.lua
 TIER=t0 lua5.4 test/harness-degrade.lua

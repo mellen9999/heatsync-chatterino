@@ -1190,6 +1190,51 @@ do
     check(ok, "multichat: a 500-entry hsEmotes map doesn't crash the sanitize pass")
 end
 
+-- the flame on kick / youtube rows: a sender is known once a line of theirs carried a usable
+-- hsEmotes map (read off that platform's own account); never before, never by a name match
+do
+    local function wears_flame(m)
+        for _, e in ipairs(m.init.elements) do
+            if type(e) == "table" and e.type == "text" and e.text == "🔥" then return true end
+        end
+        return false
+    end
+    local function kick(id, user, content, hs)
+        sock.opts.on_text(register_payload({
+            type = "kick-chat-message",
+            data = { platform = "kick", channel = "xqc", id = id, username = user, content = content, hsEmotes = hs },
+        }))
+        return chan.added[#chan.added]
+    end
+    local HS = { flmEmote = { url = "https://cdn.heatsync.org/e/fl1.webp", provider = "heatsync" } }
+    check(not wears_flame(kick("fl1", "flameguy", "plain first", nil)), "flame kick: a sender never seen with an emote map wears none")
+    check(wears_flame(kick("fl2", "flameguy", "flmEmote there", HS)), "flame kick: the line that carries an emote map wears it")
+    check(wears_flame(kick("fl3", "FlameGuy", "plain after", nil)), "flame kick: later plain lines of that sender wear it (slug case-folded)")
+    check(not wears_flame(kick("fl4", "someoneelse", "plain", nil)), "flame kick: another sender does not")
+    local bad = { nsfwOne = { url = "https://cdn.heatsync.org/e/fl2.webp", nsfw = true } }
+    kick("fl5", "gatedguy", "nsfwOne", bad)
+    check(not wears_flame(kick("fl6", "gatedguy", "plain", nil)), "flame kick: a gated map teaches nothing")
+    require("store").set_flame(false)
+    check(not wears_flame(kick("fl7", "flameguy", "plain off", nil)), "flame kick: /hsflame off hides it")
+    require("store").set_flame(true)
+
+    -- youtube keys on the channel id, never on the display name
+    commands["/hsmulti"]({ words = { "/hsmulti", "yt:@flameyt" }, channel = chan })
+    local function yt(id, name, cid, hs)
+        sock.opts.on_text(register_payload({
+            type = "youtube:chat", channelId = "@flameyt",
+            messages = { { id = id, user = name, text = "hello", authorChannelId = cid, hsEmotes = hs } },
+        }))
+        return chan.added[#chan.added]
+    end
+    check(not wears_flame(yt("y1", "Viewer", "UCaaa", nil)), "flame yt: unknown sender wears none")
+    check(wears_flame(yt("y2", "Viewer", "UCaaa", HS)), "flame yt: emote map makes the channel id known")
+    check(not wears_flame(yt("y3", "Viewer", "UCbbb", nil)), "flame yt: same display name, other channel id: no flame")
+    check(wears_flame(yt("y4", "Renamed", "UCaaa", nil)), "flame yt: follows the channel id through a rename")
+    commands["/hsmulti"]({ words = { "/hsmulti", "off" }, channel = chan })
+    commands["/hsmulti"]({ words = { "/hsmulti", "kick:xqc" }, channel = chan })
+end
+
 commands["/hsmulti"]({ words = { "/hsmulti", "off" }, channel = chan })
 ba = #chan.added -- after off's confirmation sysmsg (add_system_message also lands in .added)
 sock.opts.on_text(register_payload({
@@ -2346,6 +2391,21 @@ do
     multichat.retry_yt_tick()
     multichat.retry_yt_tick()
     check(subs_sent() == before_subs, "youtube retry: a connected source is not retried")
+
+    -- upcoming = a waiting room, chat open: a status line, no go-live line, never retried,
+    -- and it flips to connected (go-live) on its own
+    ssock.opts.on_text(register_payload({ type = "youtube:status", channelId = "@statusyt", status = "not-live" }))
+    a0 = #chan.added
+    ssock.opts.on_text(register_payload({ type = "youtube:status", channelId = "@statusyt", status = "upcoming", videoId = "v4" }))
+    check(added_text_has("waiting room open", #chan.added - a0), "youtube:status: upcoming shows a waiting-room line")
+    check(not added_text_has("is live on yt", #chan.added - a0), "youtube:status: upcoming is not a go-live")
+    before_subs = subs_sent()
+    multichat.retry_yt_tick()
+    multichat.retry_yt_tick()
+    check(subs_sent() == before_subs, "youtube retry: an upcoming source is fed, not retried")
+    a0 = #chan.added
+    ssock.opts.on_text(register_payload({ type = "youtube:status", channelId = "@statusyt", status = "connected", videoId = "v4" }))
+    check(added_text_has("is live on yt", #chan.added - a0), "youtube:status: upcoming then connected goes live")
 
     commands["/hsmulti"]({ words = { "/hsmulti", "off" }, channel = chan })
 end

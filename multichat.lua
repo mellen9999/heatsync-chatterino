@@ -24,7 +24,7 @@
 --                last lines from heatsync's own archive, injected once when a
 --                source is linked (see M.backfill)
 --   yt status  → youtube:status { videoId, status, error?, channelId,
---                channelName?, title? } — status is one of connected|ended|
+--                channelName?, title? } — status is one of connected|upcoming|ended|
 --                not-live|chat-off|no-slot|error (server/services/ws-protocol.ts
 --                YouTubeLegStatus)
 --
@@ -558,12 +558,29 @@ local function mention_channels(cc_name, line)
     return out
 end
 
+-- ----- the flame on kick / youtube rows -----
+-- a sender is a known heatsync user when a line of theirs carried a usable hsEmotes map: the
+-- server read it off THAT platform's own account (kick slug / youtube channel id), so there is
+-- never a cross-platform name match. progressive like the twitch flame: it shows from the first
+-- such line on, never before. two generations keep it bounded without bookkeeping per hit.
+local KNOWN_MAX = 2000
+local known_new, known_old, known_n = {}, {}, 0
+local function known_hs(key) return known_new[key] == true or known_old[key] == true end
+local function learn_hs(key)
+    if known_new[key] then return end
+    if known_n >= KNOWN_MAX then known_old, known_new, known_n = known_new, {}, 0 end
+    known_new[key] = true
+    known_n = known_n + 1
+end
+
+local FLAME = "🔥"
+
 -- ----- injection -----
 -- built ONCE at load, not re-created as a closure per target per message (a
 -- 250-line flood × N tabs would otherwise allocate a closure + upvalues each
 -- line). returns true on success, false if the target tab was gone (a drop);
 -- raises on a build failure, which the caller pcall-catches.
-local function inject_one(cc_name, line, tag, tag_color, display, uname_color, body, text)
+local function inject_one(cc_name, line, tag, tag_color, display, uname_color, body, text, flame)
     local ch = c2.Channel.by_name(cc_name)
     if not ch or not ch:is_valid() then return false end
     local elems = {}
@@ -571,6 +588,7 @@ local function inject_one(cc_name, line, tag, tag_color, display, uname_color, b
         elems[#elems + 1] = { type = "timestamp", time = line.time_ms }
     end
     elems[#elems + 1] = { type = "text", text = tag, color = tag_color }
+    if flame then elems[#elems + 1] = { type = "text", text = FLAME, trailing_space = true } end
     elems[#elems + 1] = {
         type = "text",
         text = display .. ":",
@@ -674,6 +692,15 @@ function inject(line, only)
     remember_line(line, next(line_hashes) and line_hashes or nil)
     line_hashes = nil
 
+    -- the flame: a known heatsync sender on a chat line (support rows below have no name to mark)
+    local flame = false
+    if not line.fill and type(line.sender) == "string" and store.flame_enabled() then
+        if type(line.hsEmotes) == "table" and next(sanitize_hs_refs(line.hsEmotes) or {}) ~= nil then
+            learn_hs(line.sender)
+        end
+        flame = known_hs(line.sender)
+    end
+
     if line.fill then
         -- support / membership / sub rows: a solid navy notice, not a chat line
         for cc_name in pairs(targets) do
@@ -685,7 +712,7 @@ function inject(line, only)
         return
     end
     for cc_name in pairs(targets) do
-        local ok, res = pcall(inject_one, cc_name, line, tag, tag_color, display, uname_color, body, text)
+        local ok, res = pcall(inject_one, cc_name, line, tag, tag_color, display, uname_color, body, text, flame)
         -- res==false: target tab closed/volatile (a drop). not ok: a systemic
         -- build failure. both bump the dropped counter so /hsstatus shows
         -- multichat isn't delivering rather than failing invisibly.
@@ -711,6 +738,7 @@ local function handle_kick(d)
         color = d.color,
         time_ms = tonumber(d.timestamp),
         hsEmotes = d.hsEmotes,
+        sender = type(d.username) == "string" and d.username ~= "" and #d.username <= 100 and ("kick:" .. string.lower(d.username)) or nil,
         reply_user = type(d.replyTo) == "table" and d.replyTo.username or nil,
     })
 end
@@ -771,6 +799,7 @@ local function handle_yt(m, routing_tag)
         time_ms = tonumber(m.timestamp),
         emotes = m.emotes,
         hsEmotes = m.hsEmotes,
+        sender = type(m.authorChannelId) == "string" and m.authorChannelId ~= "" and #m.authorChannelId <= 64 and ("yt:" .. m.authorChannelId) or nil,
     })
 end
 
@@ -791,6 +820,7 @@ end
 -- starts flowing) and error already gets its own log_warn below.
 local STATUS_LINE = {
     ["not-live"] = "youtube: not live",
+    ["upcoming"] = "youtube: waiting room open, not live yet",
     ["ended"] = "youtube: stream ended",
     ["chat-off"] = "youtube: chat is off for this stream",
     ["no-slot"] = "youtube: no free youtube slot right now (retrying)",
@@ -849,7 +879,7 @@ function M.dispatch(msg)
             -- boot order, or the toggle is off — live.lua checks that itself).
             if M.on_youtube_status then pcall(M.on_youtube_status, tag, status) end
         end
-        if status == "connected" and tag and type(msg.videoId) == "string" then
+        if (status == "connected" or status == "upcoming") and tag and type(msg.videoId) == "string" then
             yt_video[tag] = msg.videoId
         elseif status == "error" then
             net.log_warn("multichat youtube: " .. tostring(msg.error))
@@ -862,7 +892,8 @@ end
 -- driven by init's existing 60s reconcile tick (no new timer): a linked yt
 -- source that isn't connected re-subscribes every OTHER call (~120s), well
 -- under the server's 5-subs/60s-per-socket cap even with several linked yt
--- sources. stops on its own once the source reports connected, or once it's
+-- sources. stops on its own once the source reports connected (or upcoming: the
+-- waiting room is fed, it flips to connected by itself), or once it's
 -- unlinked (links[] no longer has it, so the loop below never sees it again).
 local yt_retry_ticks = 0
 function M.retry_yt_tick()
@@ -870,7 +901,8 @@ function M.retry_yt_tick()
     if yt_retry_ticks % 2 ~= 0 then return end
     for _, srcs in pairs(links) do
         for _, s in pairs(srcs) do
-            if s.platform == "yt" and yt_status[string.lower(s.channel)] ~= "connected" then
+            local st = yt_status[string.lower(s.channel)]
+            if s.platform == "yt" and st ~= "connected" and st ~= "upcoming" then
                 subscribe("yt", s.channel)
             end
         end
