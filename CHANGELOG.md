@@ -2,7 +2,7 @@
 
 what changed in each release, newest first. every dated `## x.y.z` heading has a matching tag and github release.
 
-## unreleased
+## 1.20.0 - 2026-12-11
 
 ### new
 
