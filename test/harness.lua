@@ -327,7 +327,7 @@ check(menu_cb ~= nil, "menu: registered against c2.windows at boot (t2)")
 -- section further down, so switch it off here.
 require("store").set_flame(false)
 
--- boot fired profile fetch for "mellen"
+-- boot fired the profile fetch for the signed-in stub account
 local answered = http_answer("/api/profile/mellen", { profile = { id = 42 } })
 check(answered ~= nil, "boot: profile fetch fired for signed-in account")
 http_answer("/api/users/42/emotes", { emotes = {
@@ -970,7 +970,7 @@ chan.appended_cb(sm, nil)
 check(#chan.replaced == rc, "no-false-positive: global-cache-only words don't trigger an inline render")
 
 -- personal-emote dims: heatsync's stored width can disagree with the served 1x
--- image (real case: wollip = 96x32 record, 32x32 image). the render must NOT
+-- image (real case: a 96x32 record, a 32x32 image). the render must NOT
 -- hand chatterino an expected width or it stretches the emote — height-only
 -- scale (from_url gets no expected-size, so the actual image drives aspect).
 senders.feed_broadcast("wideuser", "wideMote",
@@ -996,8 +996,8 @@ end
 
 -- tall-emote invisibility (real case: 42% of an inventory stored native 128 on a
 -- 1x url served at ~32px). scaling by the stored height renders the 32px image at
--- 28/128 ≈ 0.219 → ~7px, invisible ("posted frierenfernComfy, wollip can't see
--- it"). the scale basis must clamp to the 1x line height → 28/32 = 0.875.
+-- 28/128 ≈ 0.219 → ~7px, invisible (a viewer could not see a posted
+-- frierenfernComfy). the scale basis must clamp to the 1x line height → 28/32 = 0.875.
 senders.feed_broadcast("talluser", "frierenfernComfy",
     { url = "https://cdn.frankerfacez.com/emote/773952/1", width = 128, height = 128 })
 do
@@ -2200,8 +2200,8 @@ end
 -- render time gate: an emote with `a` (added_at) only renders once the message
 -- time is within 120s of it; with `u` (until) it stops rendering once the
 -- message time is 120s past it. exercised end-to-end through OWN inventory
--- (own_map_fn; the current own login is "realmellen" — the e2e/real fixture
--- above adopted it and never reverted) rather than the sender batch path — the sender
+-- (own_map_fn; the current own login is the one the e2e/real fixture
+-- above adopted and never reverted) rather than the sender batch path — the sender
 -- cache's flush() is single-flight and best-effort (a request an earlier test
 -- left unanswered would wedge it for the rest of the suite; own inventory's
 -- refresh() is a separate, always-fresh request this test fully controls).
