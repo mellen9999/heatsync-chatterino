@@ -592,8 +592,7 @@ local function do_process(ch, msg, hint)
     local login = msg.login_name
     if type(login) ~= "string" or login == "" then return end
     -- skip multichat-injected kick/youtube messages: they have an empty
-    -- channel_name (native twitch messages always carry it — same fact
-    -- maybe_relay relies on). running them through here would redundantly
+    -- channel_name (native twitch messages always carry it). running them through here would redundantly
     -- rebuild them and, worse, a kick/yt username colliding with a cached
     -- twitch HS login would false-flag them. multichat does its own emote
     -- rendering, so there's nothing to gain here anyway.
