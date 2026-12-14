@@ -5,6 +5,6 @@ test/*.txt
 /*.txt
 /dist/
 
-# local assistant notes
+# local notes
 CLAUDE.md
 /.claude/
