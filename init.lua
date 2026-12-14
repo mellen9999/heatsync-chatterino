@@ -293,10 +293,14 @@ if caps.tier >= 1 then
     multichat.on_youtube_status = live.youtube_status
     -- a reconnect after a long rx gap may have missed invalidations — mark
     -- every cached sender stale so the next message from them refetches.
-    -- ...and may have missed a pin:set, so re-fetch every joined room's pin too.
+    -- ...and may have missed a pin:set, so re-fetch every joined room's pin too,
+    -- and an emote added or removed on your own inventory (site, another device)
+    -- went to nobody: read it again now, not at the 15-minute reconcile. the
+    -- profile read is edge-cached, so a counter busts it.
     ws.on_resync = function()
         senders.expire_all()
         pcall(pin.refetch, false)
+        pcall(inventory.refresh_soon, math.floor(net.now()))
     end
     ws.start()
 end

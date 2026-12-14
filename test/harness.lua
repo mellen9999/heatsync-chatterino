@@ -2770,6 +2770,25 @@ do
     check(not senders.is_known_hs("resyncuser"), "senders: reconnect after a >60s rx gap resyncs (marks senders stale)")
 end
 
+-- the same gap also hides own-inventory pushes (an emote added on the site or another device while the
+-- socket was down went to nobody): the inventory is read again then, with a cache-bust counter, not at the next
+-- 15-minute reconcile. a reconnect with no gap reads nothing: a deploy's quick blip must not make every
+-- plugin refetch
+do
+    local rsock = sockets[#sockets]
+    local real, asked, bust = inventory.refresh_soon, 0, nil
+    inventory.refresh_soon = function(v) asked = asked + 1; bust = v; return real(v) end
+    ws.last_rx = net.now() - 5
+    rsock.opts.on_open()
+    check(asked == 0, "ws: a reconnect with no gap reads no inventory")
+    ws.last_rx = net.now() - 65
+    rsock.opts.on_open()
+    check(asked == 1, "ws: a reconnect after a >60s rx gap reads the own inventory again")
+    check(type(bust) == "number" and bust >= 0 and math.floor(bust) == bust,
+        "ws: that read carries a whole-number cache-bust")
+    inventory.refresh_soon = real
+end
+
 -- /hstest must post a message render actually processes: render skips any
 -- message without a channel_name (the multichat-injected marker), so a
 -- self-test missing it could never show its emote
