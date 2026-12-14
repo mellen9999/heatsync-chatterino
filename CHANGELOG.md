@@ -2,6 +2,13 @@
 
 what changed in each release, newest first. every dated `## x.y.z` heading has a matching tag and github release.
 
+## 1.20.1 - 2026-12-14
+
+### fixed
+
+- after a long disconnect your own emotes are read again at once, so an emote added or removed on another device shows here without waiting for the 15-minute refresh
+- the emote rules hold the site's newest no-room cases (no rule change)
+
 ## 1.20.0 - 2026-12-11
 
 ### new
