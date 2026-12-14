@@ -197,11 +197,11 @@ local function run(check, plugin, host_os)
         local KNOWN = {
             read = { "kind", "name", "world", "room", "sender", "text", "tokens", "refs", "fold", "expect" },
             session = { "kind", "name", "world", "who", "steps" },
-            offer = { "kind", "name", "world", "room", "who", "typed", "catalog", "emoji", "usage", "pop", "blocked", "suggestOwn", "favorites", "emojiFirst", "emojiExact", "season", "variants", "limit", "expect" },
+            offer = { "kind", "name", "world", "room", "who", "typed", "catalog", "emoji", "usage", "pop", "blocked", "suggestOwn", "favorites", "emojiFirst", "emojiOnly", "emojiExact", "season", "variants", "limit", "expect" },
             extend = { "kind", "name", "world", "who", "typed", "cursor", "prev", "next", "limit", "expect" },
             browse = { "kind", "name", "world", "room", "who", "recents", "usage", "blocked", "suggestOwn", "favorites", "season", "variants", "expect" },
         }
-        local OFFER_PART = { "room", "catalog", "emoji", "usage", "pop", "blocked", "suggestOwn", "favorites", "emojiFirst", "emojiExact", "season", "variants" }
+        local OFFER_PART = { "room", "catalog", "emoji", "usage", "pop", "blocked", "suggestOwn", "favorites", "emojiFirst", "emojiOnly", "emojiExact", "season", "variants" }
         local SESSION_NA = "chatterino's plugin api has no hook on the line you send (its one event is tab-complete), so the plugin never sees or rewrites an outgoing line: there is no sendLine / editLine to run"
 
         local function offer_ctx(w, who, part)
@@ -218,7 +218,7 @@ local function run(check, plugin, host_os)
                 pop = part.pop and function(lower) return part.pop[lower] end or nil,
                 blocked = function(key) return blocked[key] == true end,
                 suggest_own = part.suggestOwn, favorites = emotes(part.favorites),
-                emoji_first = part.emojiFirst, emoji_exact = part.emojiExact, season = part.season,
+                emoji_first = part.emojiFirst, emoji_only = part.emojiOnly, emoji_exact = part.emojiExact, season = part.season,
                 variants = part.variants and function(name)
                     local a = part.variants[name]
                     return a and w.emote(a) or nil

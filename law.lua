@@ -1,5 +1,5 @@
 -- the emote law: the one answer to "which emote is this word". a port of the site's
--- shared/emote-law.ts (version 7), proven by its vectors (test/fixtures/emote-law.vectors.json,
+-- shared/emote-law.ts (version 8), proven by its vectors (test/fixtures/emote-law.vectors.json,
 -- run by test/vectors.lua). the prose is docs/emote-law.md on the site.
 --
 --   READ    what a word draws on a line          read_word / read_line
@@ -22,7 +22,7 @@
 -- case setting does not exist in chatterino, so this only ever narrows a fold, never widens it.
 local seasons = require("seasons")
 
-local M = { VERSION = 7 }
+local M = { VERSION = 8 }
 
 local BUCKET_EXACT, BUCKET_PREFIX, BUCKET_BOUNDARY, BUCKET_SUBSTRING, BUCKET_NONE = 0, 1, 2, 3, 4
 M.BUCKET_NONE = BUCKET_NONE
@@ -340,7 +340,7 @@ M.seasonal_copy = seasonal_copy
 local NOT_PINNED = 1e9
 
 -- ctx fields: room, own, globals, catalog, emoji, usage(name), pop(nameLower), blocked(key),
--- suggest_own (false = off), favorites, emoji_first, emoji_exact, season, variants(name).
+-- suggest_own (false = off), favorites, emoji_first, emoji_only, emoji_exact, season, variants(name).
 -- blocked(key, emote): the second argument is the plugin's (the site's takes the key alone)
 local function gather(ctx)
     local seen, names, out, pins, hits = {}, {}, {}, {}, {}
@@ -599,11 +599,12 @@ function M.offer_seams(typed, ctx, limit)
         for i, c in ipairs(pool) do if not drop[i] then kept[#kept + 1] = c end end
         pool = kept
     end
-    -- "emoji first" (the `:` list only): every emoji leads, then the emotes, each part in the order above
-    if ctx.emoji_first then
+    -- "emoji first" (the `:` list only): every emoji leads, then the emotes, each part in the order above.
+    -- "emoji only" is the same list with no emotes after the emoji
+    if ctx.emoji_first or ctx.emoji_only then
         local emoji, rest = {}, {}
         for _, c in ipairs(pool) do
-            if c.tier == "emoji" then emoji[#emoji + 1] = c else rest[#rest + 1] = c end
+            if c.tier == "emoji" then emoji[#emoji + 1] = c elseif not ctx.emoji_only then rest[#rest + 1] = c end
         end
         pool = {}
         for _, c in ipairs(emoji) do pool[#pool + 1] = c end
