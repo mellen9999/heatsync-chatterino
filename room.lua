@@ -42,6 +42,12 @@ function M.parse(payload)
             if rec and map[rec.name] == nil then
                 map[rec.name] = { url = rec.url, w = rec.w, h = rec.h, zw = rec.zw, hash = rec.hash }
                 any = true
+            elseif not rec then
+                local held = net.hidden_row(row)
+                if held and map[held.name] == nil then
+                    map[held.name] = { hidden = held.hidden, hash = held.hash }
+                    any = true
+                end
             end
         end
     end

@@ -430,23 +430,29 @@ check(#chan.replaced == 4, "room: a root-relative upload anchors on our origin a
 local mroom3 = fake_msg("randomguy", "2002", "NsfwOne alone")
 chan.msgs[#chan.msgs + 1] = mroom3
 chan.appended_cb(mroom3, nil)
-check(#chan.replaced == 4, "room: a flagged emote never draws")
+check(#chan.replaced == 5, "room: a flagged emote is rebuilt, as its marker")
+local rstub, rpic2
+for _, e in ipairs(chan.replaced[5].new.init.elements) do
+    if type(e) == "table" and e.text == "[sexual]" then rstub = e end
+    if type(e) == "table" and e.type == "scaling-image" then rpic2 = e end
+end
+check(rstub ~= nil and rstub.color == "#ff00ff" and rpic2 == nil, "room: a flagged emote never draws, its [sexual] marker does")
 -- law v6: `name0` reads the emote `name` as an overlay. a plugin element can't layer, so it draws inline and says so
 local mover = fake_msg("randomguy", "2002", "RoomPog0")
 chan.msgs[#chan.msgs + 1] = mover
 chan.appended_cb(mover, nil)
-check(#chan.replaced == 5, "law: RoomPog0 reads RoomPog (the overlay reading) and draws")
+check(#chan.replaced == 6, "law: RoomPog0 reads RoomPog (the overlay reading) and draws")
 local oel
-for _, e in ipairs(chan.replaced[5].new.init.elements) do if type(e) == "table" and e.type == "scaling-image" then oel = e end end
+for _, e in ipairs(chan.replaced[6].new.init.elements) do if type(e) == "table" and e.type == "scaling-image" then oel = e end end
 check(oel ~= nil and oel.images.i1.url == "https://cdn.heatsync.org/e/55.webp" and oel.tooltip:find("zero-width", 1, true) ~= nil,
     "law: the overlay reading draws inline and its tooltip says zero-width")
 -- the emote ticket (a space + three selectors + the dup-bypass char) is a mark, never text: a rebuilt line drops it
 local mticket = fake_msg("randomguy", "2002", "hello RoomPog \u{E0100}\u{E0100}\u{E0105} \u{E0000}")
 chan.msgs[#chan.msgs + 1] = mticket
 chan.appended_cb(mticket, nil)
-check(#chan.replaced == 6, "ticket: a line that carries one is rebuilt")
+check(#chan.replaced == 7, "ticket: a line that carries one is rebuilt")
 local words_after = {}
-for _, e in ipairs(chan.replaced[6].new.init.elements) do
+for _, e in ipairs(chan.replaced[7].new.init.elements) do
     if type(e) == "table" and e.type == "text" and e.text then words_after[#words_after + 1] = e.text end
 end
 check(table.concat(words_after, " "):find("\u{E0100}", 1, true) == nil and table.concat(words_after, " "):find("\u{E0000}", 1, true) == nil,
@@ -455,7 +461,7 @@ check(table.concat(words_after, " "):find("\u{E0100}", 1, true) == nil and table
 local mticket2 = fake_msg("randomguy", "2002", "plain words \u{E0100}\u{E0100}\u{E0105}")
 chan.msgs[#chan.msgs + 1] = mticket2
 chan.appended_cb(mticket2, nil)
-check(#chan.replaced == 7, "ticket: a plain line with a ticket is rebuilt too")
+check(#chan.replaced == 8, "ticket: a plain line with a ticket is rebuilt too")
 local rm = require("room")
 check(rm.map("bad name!") == nil and rm.map("") == nil and rm.map(nil) == nil, "room: a bad channel name asks nothing")
 
@@ -671,12 +677,16 @@ do
         type = "emote:broadcast", username = "nsfwsender", emoteName = "nsfwEmote",
         emoteData = { url = "https://cdn.heatsync.org/e/nsfw.webp", width = 32, height = 32, nsfw = true },
     }))
-    check(senders.resolve("nsfwsender", "313131") == nil, "senders: cw-gate — nsfw emote:broadcast is never cached")
+    local held = senders.resolve("nsfwsender", "313131")
+    check(held and held.nsfwEmote and held.nsfwEmote.hidden == "sexual" and held.nsfwEmote.url == nil,
+        "senders: cw-gate — nsfw emote:broadcast is cached as a held stub, never its url")
     sockets[1].opts.on_text(register_payload({
         type = "emote:broadcast", username = "goresender", emoteName = "goreEmote",
         emoteData = { url = "https://cdn.heatsync.org/e/gore.webp", width = 32, height = 32, cw_cats = { "gore" } },
     }))
-    check(senders.resolve("goresender", "313132") == nil, "senders: cw-gate — gore-cat emote:broadcast is never cached")
+    held = senders.resolve("goresender", "313132")
+    check(held and held.goreEmote and held.goreEmote.hidden == "gore" and held.goreEmote.url == nil,
+        "senders: cw-gate — gore-cat emote:broadcast is cached as a held stub, never its url")
     -- a clean broadcast from the same shape still caches normally (gate isn't over-firing)
     sockets[1].opts.on_text(register_payload({
         type = "emote:broadcast", username = "cleansender", emoteName = "cleanEmote",
@@ -1218,6 +1228,36 @@ do
     check(#chan.added == ba + 1 and not has_img, "multichat: nsfw hsEmotes ref is gated (falls back to text)")
 end
 
+-- a held ref draws its marker, in the category's colour, and its picture is never asked for
+do
+    local pictured = {}
+    local real_from_url = c2.Image.from_url
+    c2.Image.from_url = function(url, ...) pictured[url] = true; return real_from_url(url, ...) end
+    local function kick_held(id, word, cats)
+        local n = #chan.added
+        sock.opts.on_text(register_payload({
+            type = "kick-chat-message",
+            data = { platform = "kick", channel = "xqc", id = id, username = "hsuser", content = word .. " here",
+                hsEmotes = { [word] = { url = "https://cdn.heatsync.org/e/" .. word .. ".webp", provider = "heatsync", cw_cats = cats } } },
+        }))
+        local m = chan.added[#chan.added]
+        local found
+        for _, e in ipairs(#chan.added == n + 1 and m.init.elements or {}) do
+            if type(e) == "table" and e.text and e.text:sub(1, 1) == "[" then found = e end
+        end
+        return found
+    end
+    local h = kick_held("stub1", "stubKickA", { "hate" })
+    check(h and h.text == "[hate]" and h.color == "#ffffff" and h.link and h.link.value == "stubKickA ", "stub: a held kick ref draws [hate] in white, click pastes the name")
+    local g = kick_held("stub2", "stubKickB", { "violence" })
+    check(g and g.text == "[gore]" and g.color == "#ff0000", "stub: a held kick ref in violence draws [gore] in red")
+    local o = kick_held("stub3", "stubKickC", { "mystery" })
+    check(o and o.text == "[hidden]" and o.color == "#00ffff", "stub: an unknown category draws [hidden] in cyan")
+    check(not pictured["https://cdn.heatsync.org/e/stubKickA.webp"] and not pictured["https://cdn.heatsync.org/e/stubKickB.webp"],
+        "stub: a held kick ref's picture is never fetched")
+    c2.Image.from_url = real_from_url
+end
+
 -- hostile hsEmotes ref: an over-length name (fails is_safe_name) is dropped by
 -- the sanitize pass even though it's a real word in the message
 ba = #chan.added
@@ -1317,7 +1357,7 @@ do
     check(not wears_flame(kick("fl4", "someoneelse", "plain", nil)), "flame kick: another sender does not")
     local bad = { nsfwOne = { url = "https://cdn.heatsync.org/e/fl2.webp", nsfw = true } }
     kick("fl5", "gatedguy", "nsfwOne", bad)
-    check(not wears_flame(kick("fl6", "gatedguy", "plain", nil)), "flame kick: a gated map teaches nothing")
+    check(wears_flame(kick("fl6", "gatedguy", "plain", nil)), "flame kick: a held map still marks a heatsync user (their line draws a marker)")
     require("store").set_flame(false)
     check(not wears_flame(kick("fl7", "flameguy", "plain off", nil)), "flame kick: /hsflame off hides it")
     require("store").set_flame(true)
@@ -2262,6 +2302,109 @@ do
         "render gate: a message within the 120s slack after until still renders")
     check(not post("gateEmoteU long after", until_ms + 200000),
         "render gate: a message well past until (+120s slack) does not render")
+end
+
+-- ===== hidden emote stub: a held emote draws as a coloured [category] marker, never its picture =====
+do
+    local cw = require("cw")
+    local net = require("net")
+    local inv = require("inventory")
+    local senders = require("senders")
+    local U = "https://cdn.heatsync.org/e/"
+    local function row(name, extra)
+        local r = { custom_name = name, url = U .. name .. ".webp", width = 32, height = 32 }
+        for k, v in pairs(extra or {}) do r[k] = v end
+        return r
+    end
+
+    -- the word + colour per category (site parity); unknown = hidden/cyan
+    cw.set_shown({})
+    local cases = {
+        { { cw_cats = { "sexual" } }, "sexual", "#ff00ff" },
+        { { nsfw = true }, "sexual", "#ff00ff" },
+        { { cw_cats = { "violence" } }, "gore", "#ff0000" },
+        { { cw_cats = { "drugs" } }, "drugs", "#00ff00" },
+        { { cw_cats = { "hate" } }, "hate", "#ffffff" },
+        { { cw_cats = { "weapons" } }, "weapons", "#00ffff" },
+        { { cw_cats = { "mystery" } }, "hidden", "#00ffff" },
+        { { cw_cats = { "gore", "drugs" } }, "gore", "#ff0000" },
+    }
+    for _, c in ipairs(cases) do
+        local s = net.hidden_row(row("stubRow", c[1]))
+        check(s and s.hidden == c[2] and s.url == nil and cw.stub_color(s.hidden) == c[3],
+            "stub: " .. (c[1].nsfw and "nsfw" or table.concat(c[1].cw_cats, "+")) .. " reads " .. c[2] .. " " .. c[3])
+    end
+    check(net.hidden_row(row("stubClean")) == nil, "stub: an unflagged row has no stub")
+    check(net.hidden_row(row("bad name", { nsfw = true })) == nil, "stub: an unsafe name has no stub")
+    check(net.hidden_row(row("stubSeen", { cw_cats = { "sexual" } })) ~= nil and net.parse_emote_row(row("stubSeen", { cw_cats = { "sexual" } })) == nil,
+        "stub: parse_emote_row still skips a held row (picker, tab-complete, catalog stay closed)")
+
+    local function elements_of(text, login, id)
+        local m = fake_msg(login, id, text)
+        chan.msgs[#chan.msgs + 1] = m
+        local before = #chan.replaced
+        chan.appended_cb(m, nil)
+        if #chan.replaced == before then return nil end
+        return chan.replaced[#chan.replaced].new.init.elements
+    end
+    local function find(els, pred)
+        for _, e in ipairs(els or {}) do if type(e) == "table" and pred(e) then return e end end
+    end
+    local pictured = {}
+    local real_from_url = c2.Image.from_url
+    c2.Image.from_url = function(url, ...) pictured[url] = true; return real_from_url(url, ...) end
+
+    -- answer every refresh an earlier test left pending, so the last answer is the one that applies
+    local function load_own(rows)
+        advance(2000)
+        inv.refresh("realmellen")
+        for _ = 1, 20 do
+            local a = http_answer("/api/profile/realmellen", { profile = { id = 999 } })
+            local b = http_answer("/api/users/999/emotes", { emotes = rows })
+            if not a and not b then break end
+        end
+    end
+
+    -- the viewer's OWN flagged emote: stub on their own line, no picture, never in the picker index
+    load_own({
+        row("stubOwnLewd", { cw_cats = { "sexual" } }),
+        row("stubOwnGore", { cw_cats = { "gore" } }),
+        row("stubOwnOk"),
+    })
+    local els = elements_of("hi stubOwnLewd and stubOwnGore and stubOwnOk", "realmellen", "999")
+    local lewd = find(els, function(e) return e.text == "[sexual]" end)
+    local gore = find(els, function(e) return e.text == "[gore]" end)
+    check(lewd and lewd.type == "text" and lewd.color == "#ff00ff", "stub: own flagged emote draws [sexual] in magenta")
+    check(gore and gore.color == "#ff0000", "stub: own flagged emote draws [gore] in red")
+    check(lewd and lewd.link and lewd.link.type == c2.LinkType.InsertText and lewd.link.value == "stubOwnLewd ",
+        "stub: clicking the marker pastes the emote name like any emote")
+    check(lewd and type(lewd.tooltip) == "string" and lewd.tooltip:find("stubOwnLewd", 1, true) and lewd.tooltip:find("/hscontent", 1, true),
+        "stub: the tooltip names the emote and how to show it")
+    local pics = 0
+    for _, e in ipairs(els or {}) do if e.type == "scaling-image" then pics = pics + 1 end end
+    check(pics == 1 and not pictured[U .. "stubOwnLewd.webp"] and not pictured[U .. "stubOwnGore.webp"] and pictured[U .. "stubOwnOk.webp"],
+        "stub: only the clean emote is a picture; a held emote's picture is never fetched")
+    check(inv.index and not (inv.index.stubownlewd or inv.index.stubOwnLewd), "stub: a held emote is not offered in the inventory index")
+    local n_before = inv.count()
+    check(inv.count() == 1, "stub: inventory.count counts only emotes you can use (got " .. tostring(n_before) .. ")")
+
+    -- a stub is not a name to hide behind: the plain word without any emote reads as text
+    check(elements_of("stubOwnLewdX plain", "realmellen", "999") == nil, "stub: a near-miss word is still just text")
+
+    -- a live broadcast from another chatter
+    senders.feed_broadcast("stubfriend", "stubBcast", row("stubBcast", { cw_cats = { "drugs" } }))
+    local bels = elements_of("yo stubBcast", "stubfriend", "5151")
+    local d = find(bels, function(e) return e.text == "[drugs]" end)
+    check(d and d.color == "#00ff00" and not pictured[U .. "stubBcast.webp"], "stub: a held broadcast emote draws [drugs] in green, picture not fetched")
+
+    -- the category on: the picture comes back
+    cw.set_shown({ sexual = true })
+    load_own({ row("stubOwnLewd", { cw_cats = { "sexual" } }) })
+    local on = elements_of("stubOwnLewd", "realmellen", "999")
+    check(find(on, function(e) return e.type == "scaling-image" end) and not find(on, function(e) return e.text == "[sexual]" end),
+        "stub: switching the category on draws the picture instead")
+    cw.set_shown({})
+    c2.Image.from_url = real_from_url
 end
 -- iso_to_ms: pure-Lua days-from-civil parser (no os.date/os.time available).
 -- edge cases: leap day, a fractional-second + Z suffix (JS Date.toJSON shape),

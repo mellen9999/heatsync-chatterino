@@ -87,7 +87,11 @@ local function apply_rows(rows, login)
             break
         end
         local rec = net.parse_emote_row(e)
-        if rec then
+        if not rec then
+            -- held by the content gate: your own line still marks it (cw.lua), but it is never offered
+            local held = net.hidden_row(e)
+            if held then new_map[held.name] = { hidden = held.hidden, hash = held.hash, a = held.a, u = held.u } end
+        else
             new_map[rec.name] = { url = rec.url, w = rec.w, h = rec.h, zw = rec.zw, a = rec.a, u = rec.u, hash = rec.hash }
             table.insert(entries, {
                 name = rec.name,
@@ -240,7 +244,9 @@ end
 
 function M.count()
     local n = 0
-    for _ in pairs(M.map) do n = n + 1 end
+    for _, rec in pairs(M.map) do
+        if rec.hidden == nil then n = n + 1 end
+    end
     return n
 end
 

@@ -91,4 +91,36 @@ function M.blocked(e)
     return false
 end
 
+-- ----- the stub: what a held emote draws instead of its picture -----
+-- the site and the extension replace it with a boxed category word in the category's colour; a
+-- plugin text element has no box (no border, dashed or otherwise), so it is the same word in
+-- brackets, same colour. the picture is never asked for.
+local STUB_COLORS = { sexual = "#ff00ff", gore = "#ff0000", drugs = "#00ff00", hate = "#ffffff" }
+local STUB_OTHER = "#00ffff"
+
+-- the word a held row shows: its first category the viewer has off (`hidden` when none can be read)
+function M.stub_word(e)
+    if type(e) ~= "table" then return nil end
+    for _, c in ipairs(cats_of(e)) do
+        if c == "?" then return "hidden" end
+        if not shown[c] then return c end
+    end
+    return nil
+end
+
+function M.stub_color(word) return STUB_COLORS[word] or STUB_OTHER end
+
+-- the text element for one held emote `name`, click-to-paste like a drawn emote
+function M.stub_init(word, name)
+    local tip = name .. " · " .. word .. " · hidden"
+    if CANON[word] then tip = tip .. " · /hscontent " .. word .. " on" end
+    return {
+        type = "text",
+        text = "[" .. word .. "]",
+        color = M.stub_color(word),
+        tooltip = tip,
+        link = { type = c2.LinkType.InsertText, value = name .. " " },
+    }
+end
+
 return M

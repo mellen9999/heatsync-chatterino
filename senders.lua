@@ -151,6 +151,12 @@ local function rows_to_map(rows)
         if rec then
             map[rec.name] = { url = rec.url, w = rec.w, h = rec.h, zw = rec.zw, a = rec.a, u = rec.u, hash = rec.hash }
             any = true
+        else
+            local held = net.hidden_row(e)
+            if held then
+                map[held.name] = { hidden = held.hidden, hash = held.hash, a = held.a, u = held.u }
+                any = true
+            end
         end
     end
     if any then return map end
@@ -291,15 +297,16 @@ function M.feed_broadcast(username, emote_name, emote_data)
     if type(emote_data) ~= "table" then return end
     -- the server does not filter this push per viewer (unlike a fetched batch
     -- response, which already excludes cw rows) — emoteData carries the same
-    -- nsfw/cw_cats fields as any other row, so gate it here the same way.
-    if net.is_cw_blocked(emote_data) then return end
+    -- nsfw/cw_cats fields as any other row, so gate it here the same way: a held
+    -- row is kept as a stub (no url, never fetched) so the line shows its marker.
+    local held = net.hidden_row(emote_data, emote_name)
     -- username becomes an unbounded cache KEY, so it needs the same single-token
     -- safety as an emote name (a login can't hold spaces/control bytes anyway).
     -- emote_name → InsertText/tooltip; url must be bounded (never gated elsewhere).
     if not net.is_safe_name(username) then return end
     if not net.is_safe_name(emote_name) then return end
     local url = net.pick_first_str(emote_data, "url", "src")
-    if not net.is_safe_url(url) then return end
+    if not held and not net.is_safe_url(url) then return end
     local login = string.lower(username)
     if M.own_login and login == M.own_login then return end
     local entry = cache[login]
@@ -316,7 +323,7 @@ function M.feed_broadcast(username, emote_name, emote_data)
         if (entry.n or 0) >= MAX_SET_ENTRIES then return end
         entry.n = (entry.n or 0) + 1
     end
-    map[emote_name] = {
+    map[emote_name] = held and { hidden = held.hidden, hash = held.hash } or {
         url = url,
         w = net.pick_first_num(emote_data, "width"),
         h = net.pick_first_num(emote_data, "height"),

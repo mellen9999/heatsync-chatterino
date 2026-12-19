@@ -42,6 +42,7 @@ local blockkey = require("blockkey")
 local rows = require("rows")
 local namecolor = require("namecolor")
 local mention = require("mention")
+local cw = require("cw")
 
 local M = {
     -- fn(routing_tag, status) — wired by init.lua to live.lua's youtube feed.
@@ -75,6 +76,8 @@ local MAX_EMOTE_TOKENS = 50
 -- huge map must not turn one message into an unbounded gate-check scan — a
 -- real message uses a handful of distinct emotes.
 local MAX_HS_REFS_SCANNED = 100
+-- key of a held ref in the sanitized map: a table key, so no wire payload can forge one
+local HELD = {}
 
 -- validate + content-warning-gate the raw hsEmotes map once per message,
 -- rather than re-checking each field on every word-scan hit. returns nil if
@@ -86,10 +89,15 @@ local function sanitize_hs_refs(raw)
     for name, ref in pairs(raw) do
         n = n + 1
         if n > MAX_HS_REFS_SCANNED then break end
-        if type(ref) == "table" and net.is_safe_name(name) and net.is_safe_url(ref.url)
-            and not net.is_cw_blocked(ref) then
-            out = out or {}
-            out[name] = ref
+        if type(ref) == "table" and net.is_safe_name(name) then
+            if net.is_cw_blocked(ref) then
+                -- held: the word draws its marker, the url is never read
+                out = out or {}
+                out[name] = { [HELD] = cw.stub_word(ref) }
+            elseif net.is_safe_url(ref.url) then
+                out = out or {}
+                out[name] = ref
+            end
         end
     end
     return out
@@ -101,6 +109,10 @@ end
 -- 1x tier height for_hs_emote already clamps every heatsync emote to.
 local line_hashes = nil -- word -> hash for the line being built (menu block target)
 local function build_hs_elem(word, ref)
+    if ref[HELD] then
+        if store.is_blocked(word, nil) then return nil end
+        return cw.stub_init(ref[HELD], word)
+    end
     local hash = net.safe_hash(ref.hash) or blockkey.hash_for_ref(word, ref.url)
     if store.is_blocked(word, hash) then return nil end
     if hash and line_hashes then line_hashes[word] = hash end

@@ -82,6 +82,7 @@ local RESET_STREAK = 50
 -- url, so they render through for_hs_emote (clamps the scale basis to the served
 -- 1x line height — see img.lua) rather than the raw for_url.
 local hs_imageset = require("img").for_hs_emote
+local cw = require("cw")
 
 local function thread_id(word)
     -- byte check first: keeps the per-word miss path to hash lookups only
@@ -101,7 +102,9 @@ local GATE_SLACK_MS = 120000
 -- source dims mean no scale factor, and a raw-size image is worse than text)
 -- AND, when it carries add/remove bounds, the message time falls inside them.
 local function renderable(emote, t)
-    if emote == nil or type(emote.h) ~= "number" or emote.h <= 0 then return false end
+    if emote == nil then return false end
+    -- a held emote (cw.lua) has no picture to size: it draws its marker, inside the same time gate
+    if emote.hidden == nil and (type(emote.h) ~= "number" or emote.h <= 0) then return false end
     if type(t) ~= "number" then return true end
     if emote.a and t < emote.a - GATE_SLACK_MS then return false end
     if emote.u and t >= emote.u + GATE_SLACK_MS then return false end
@@ -174,6 +177,12 @@ local function emit_text(elems, word, src)
     table.insert(elems, init)
 end
 
+-- a held emote's marker (cw.lua); never touches the picture
+local function draw_stub(elems, budget, word, emote)
+    budget.n = budget.n + 1
+    table.insert(elems, cw.stub_init(emote.hidden, word))
+end
+
 -- the element for one heatsync emote word; the caller has flushed the pending text run
 local function draw_emote(elems, budget, word, set, emote)
     budget.n = budget.n + 1
@@ -214,6 +223,9 @@ local function settle(elems, budget, next_is_emote)
             attach_mods(budget.last, h.cls, h.cls.words)
         elseif h.set and budget.n < MAX_RENDER_TOKENS then
             budget.last = draw_emote(elems, budget, h.word, h.set, h.emote)
+        elseif h.stub and budget.n < MAX_RENDER_TOKENS then
+            draw_stub(elems, budget, h.word, h.emote)
+            budget.last = nil
         else
             emit_text(elems, h.word, h.src)
             budget.last = nil
@@ -269,14 +281,21 @@ local function rebuild_text_element(elems, el, read, budget, t)
         -- (served <=32px tall), so both the stored width AND a stored height above
         -- the 1x line height would mis-scale it — a 128-tall record rendered a 32px
         -- image at ~7px, i.e. invisible. renderable() guarantees emote.h > 0.
-        local set = not over_budget and renderable(emote, t) and not store.is_blocked(ename, emote.hash)
-            and hs_imageset(emote.url, emote.h) or nil
+        local live = not over_budget and renderable(emote, t) and not store.is_blocked(ename, emote.hash)
+        -- a held emote (emote.hidden) never reaches hs_imageset: no picture, no request
+        local stub = live and emote.hidden ~= nil
+        local set = live and not stub and hs_imageset(emote.url, emote.h) or nil
         local cls = (budget.holds or budget.last or not over_budget) and modifiers.classify(word) or nil
         if cls then
             -- a modifier word (even one that is also an emote name) waits for the word after it
             flush_run(elems, run, src)
             budget.holds = budget.holds or {}
-            table.insert(budget.holds, { word = word, cls = cls, src = src, set = set, emote = emote })
+            table.insert(budget.holds, { word = word, cls = cls, src = src, set = set, stub = stub, emote = emote })
+        elseif stub then
+            settle(elems, budget, false)
+            flush_run(elems, run, src)
+            draw_stub(elems, budget, word, emote)
+            budget.last = nil
         elseif set then
             local forward = settle(elems, budget, true)
             flush_run(elems, run, src)

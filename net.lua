@@ -266,6 +266,24 @@ function M.parse_emote_row(e)
     }
 end
 
+-- the held twin of parse_emote_row: a row the content gate hides becomes { name, hidden = <category
+-- word>, hash, a, u } (no url, no size: nothing here can ever fetch its picture) so a line that
+-- uses it draws the stub (cw.stub_init). only the maps that feed line rendering keep these; the
+-- picker, tab-complete and catalog still never see the row. `name` is for a row that does not carry
+-- its own (an emote:broadcast names it beside the data). nil for a row that is not held.
+function M.hidden_row(e, name)
+    if type(e) ~= "table" or not M.is_cw_blocked(e) then return nil end
+    name = name or M.pick_first_str(e, "custom_name", "name", "code")
+    if not name or not M.is_safe_name(name) then return nil end
+    return {
+        name = name,
+        hidden = require("cw").stub_word(e),
+        hash = M.safe_hash(e.hash) or M.safe_hash(e.emote_hash),
+        a = M.iso_to_ms(e.added_at),
+        u = M.iso_to_ms(e["until"]),
+    }
+end
+
 -- c2.Message.new, but tooltips survive. chatterino's elementFromTable ignores
 -- an init's `tooltip` whenever it also has a `link` (it derives its own —
 -- empty for InsertText), so every clickable emote lost its hover text. the
