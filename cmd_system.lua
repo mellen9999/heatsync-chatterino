@@ -20,6 +20,7 @@ local account = require("account")
 local sync = require("account_sync")
 local u = require("cmdutil")
 local pin = require("pin")
+local cw = require("cw")
 local ticketpicks = require("ticketpicks")
 
 local M = {}
@@ -156,6 +157,44 @@ function M.register(get_login)
         end
     end)
 
+    -- content categories: which flagged emotes may draw. every one is hidden until switched on here
+    -- (the account has no setting this plugin can read, so the switches live on this device)
+    local function content_state()
+        local parts = {}
+        for _, c in ipairs(cw.CATEGORIES) do
+            parts[#parts + 1] = c .. " " .. (cw.is_shown(c) and "on" or "off")
+        end
+        return table.concat(parts, " · ")
+    end
+    -- caches built from rows read under the old switches: drop them and read again
+    local function content_changed()
+        seventv.clear()
+        senders.clear()
+        ticketpicks.clear()
+        room.clear()
+        local login = get_login()
+        if login then pcall(inventory.refresh, login) end
+    end
+    c2.register_command("/hscontent", function(ctx)
+        local cat, arg, sure = ctx.words[2], ctx.words[3], ctx.words[4]
+        if cat == "off" and not arg then
+            for _, c in ipairs(store.content_shown()) do store.set_content(c, false) end
+            content_changed()
+            u.sysmsg(ctx, "all flagged emotes hidden · " .. content_state())
+        elseif cat and (arg == "on" or arg == "off") and cw.canon(cat) then
+            if arg == "on" and sure ~= "18" then
+                u.sysmsg(ctx, "this shows adult content. if you are 18 or older, type: /hscontent " .. cat .. " on 18")
+                return
+            end
+            store.set_content(cat, arg == "on")
+            content_changed()
+            u.sysmsg(ctx, cw.canon(cat) .. " emotes " .. (arg == "on" and "shown" or "hidden") .. " · " .. content_state())
+        else
+            u.sysmsg(ctx, "flagged emotes: " .. content_state() ..
+                " · /hscontent <sexual|gore|drugs|hate|weapons> on 18|off · /hscontent off hides all · heatsync's own emotes only: chatterino's own 7tv/bttv/ffz emotes aren't filtered")
+        end
+    end)
+
     c2.register_command("/hsstatus", function(ctx)
         local sc, pend = senders.stats()
         local lines = caps.name() ..
@@ -182,6 +221,7 @@ function M.register(get_login)
             u.sysmsg(ctx, "rendering: unavailable on this build (needs nightly)")
         end
         u.sysmsg(ctx, "multichat: " .. multichat.summary())
+        u.sysmsg(ctx, "flagged emotes: " .. content_state() .. " (/hscontent)")
         u.sysmsg(ctx, "live status: " .. (store.live_enabled() and "on" or "off") .. " (/hslive on|off)")
         u.sysmsg(ctx, "moment spikes: " .. (store.spikes_enabled() and "on" or "off") .. " (/hsmoments on|off)")
         u.sysmsg(ctx, "pinned message: " .. (store.pin_enabled() and "on" or "off") .. " (/hspin on|off)")
@@ -222,7 +262,7 @@ function M.register(get_login)
         u.sysmsg(ctx, "emotes: :name tab-complete · /hsemotes menu · /hsfind <q> search · /hsinv <user> [page] · /hsgif [query] [page] gifs")
         u.sysmsg(ctx, "archive: /hssearch <q> posts · /hschat <q> [@user] [#chan] chat-logs · /hslogs <user> [chan] · /hsmoments [<n>h] [plat] [pg] · /hsmoments on|off live spikes · /hshot [plat] [pg] · /hswhois <user> · /hscard <user>")
         u.sysmsg(ctx, "pings: /hsnoping <user> <twitch|kick|yt> · /hsunnoping <user> <plat> · /hsnopinglist (work logged out; logged in, the list syncs to your account)")
-        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hspin · /hsflame · /hsheat · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsholiday · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
+        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hspin · /hsflame · /hscontent · /hsheat · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsholiday · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
         u.sysmsg(ctx, "people (kept on this device; /hslogin moves them to your account): /hsnote <user> [text|-] · /hsmute <user> [plat] · /hsunmute <user> · /hsmutelist · /hsfollow <user> · /hsunfollow <user>")
         u.sysmsg(ctx, "log in (optional): /hslogin · /hslogout · /hspin clear + right-click a message to pin it (need a login: heatsync checks you moderate the channel) · /hsblock and /hsunblock sync to your account")
         u.sysmsg(ctx, "system: /hsstatus · /hsrefresh · /hsarchive on|off · /hsclear")

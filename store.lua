@@ -9,6 +9,7 @@
 -- preference either way — the server never filters blocked emotes out of what
 -- it ships.
 local net = require("net")
+local cw = require("cw")
 
 local M = {}
 
@@ -20,6 +21,7 @@ local LIVE_FILE = "live.txt"       -- "1" = live-status on (OFF by default, opt-
 
 local SPIKES_FILE = "spikes.txt"   -- "1" = moment spikes on (OFF by default, opt-in)
 local PIN_FILE = "pin.txt"         -- "0" = pinned message off (ON by default, opt-out)
+local CONTENT_FILE = "content.txt" -- one content category per line the viewer switched ON (none by default)
 
 -- local blocks key by the exact emote (content hash, same key site/ext/server use):
 -- local_hash[hash] = display name. `blocked[name]` is LEGACY only (pre-hash lines in
@@ -67,6 +69,15 @@ local function load()
     -- default OFF (opt-in): only an explicit "1" turns these on
     if file_is(LIVE_FILE, "1") then live_on = true end
     if file_is(SPIKES_FILE, "1") then spikes_on = true end
+    local content = net.read_data(CONTENT_FILE)
+    if type(content) == "string" then
+        local on = {}
+        for line in string.gmatch(content, "[^\r\n]+") do
+            local c = cw.canon(string.match(line, "^%s*(.-)%s*$"))
+            if c then on[c] = true end
+        end
+        cw.set_shown(on)
+    end
 end
 
 -- re-read blocks.txt (also how tests stage a pre-hash legacy file)
@@ -179,6 +190,28 @@ end
 function M.set_flame(on)
     flame_on = on and true or false
     net.write_data(FLAME_FILE, flame_on and "1" or "0")
+end
+
+-- ----- content categories (default: every one hidden; see cw.lua) -----
+-- the categories this viewer switched on, in cw.CATEGORIES order
+function M.content_shown()
+    local out = {}
+    for _, c in ipairs(cw.CATEGORIES) do
+        if cw.is_shown(c) then out[#out + 1] = c end
+    end
+    return out
+end
+
+-- switch one category on or off (any spelling); false for a name no switch covers
+function M.set_content(cat, on)
+    local c = cw.canon(cat)
+    if not c then return false end
+    local set = {}
+    for _, x in ipairs(M.content_shown()) do set[x] = true end
+    set[c] = on and true or nil
+    cw.set_shown(set)
+    net.write_data(CONTENT_FILE, table.concat(M.content_shown(), "\n"))
+    return true
 end
 
 -- ----- archive channel-signal toggle (default ON, opt-out) -----

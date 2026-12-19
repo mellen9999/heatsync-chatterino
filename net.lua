@@ -221,33 +221,16 @@ function M.iso_to_ms(s)
     return total_s * 1000 + ms
 end
 
--- content-warning categories the server default-hides from a viewer who never
--- opted in (server/moderation/emote-category-filter.ts DEFAULT_HIDE) — an
--- nsfw-flagged or sexual/gore-tagged row is skipped rather than rendered. most
--- endpoints already omit `url` on a row like this (so it would fail the check
--- below anyway), but a viewer's OWN inventory is never filtered server-side
--- (by design — you keep what you chose), so this is the one place that
--- actually changes what renders: nsfw/cw_cats own-inventory rows are hidden
--- here as an inline image the same way the server itself treats them for
--- everyone else's view of you.
+-- is this emote row held back from the viewer? a row flagged (nsfw, cw_cats) for any category the
+-- viewer has not switched on in /hscontent, or for one no switch covers, is skipped rather than
+-- rendered or offered; with nothing switched on (the default) every flagged row is. see cw.lua.
 --
--- shared (not just parse_emote_row): the same nsfw/cw_cats fields ride on the
--- pushed emote:broadcast emoteData AND on the server-computed hsEmotes refs
--- attached to kick-chat-message/youtube:chat (server/services/emote-enrich.ts
--- HsEmoteRef) — the server explicitly leaves per-viewer gating of those to the
--- client, so every path that renders a not-our-own-inventory emote reuses this
--- one check rather than re-deriving it.
-function M.is_cw_blocked(e)
-    if type(e) ~= "table" then return false end
-    if e.nsfw == true then return true end
-    local cats = e.cw_cats
-    if type(cats) == "table" then
-        for _, c in ipairs(cats) do
-            if c == "sexual" or c == "gore" then return true end
-        end
-    end
-    return false
-end
+-- shared (not just parse_emote_row): a viewer's OWN inventory is never filtered server-side (by
+-- design, you keep what you chose), and the same nsfw/cw_cats fields ride on the pushed
+-- emote:broadcast emoteData, on the server-computed hsEmotes refs attached to kick/youtube lines
+-- (the server leaves per-viewer gating of those to the client) and on the catalog search rows, so
+-- every path that renders or offers an emote reuses this one check rather than re-deriving it.
+M.is_cw_blocked = require("cw").blocked
 
 -- an emote content hash (the key account emote blocks use): a short opaque token.
 -- anything else is dropped, never guessed at.

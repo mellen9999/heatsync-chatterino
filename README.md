@@ -27,6 +27,7 @@ the plugin asks your chatterino build what it can do and degrades one feature at
 - `/hschat <query>` — find a message in a channel's chat history
 - `/hscard <user>` — a chatter's heatsync card
 - `/hshot` — the hottest live streams
+- `/hscontent` — flagged heatsync emotes (sexual, gore, drugs, hate, weapons) are hidden until you switch a category on, per device. chatterino's own 7tv/bttv/ffz emotes are not filtered by these toggles
 - `/hsnote`, `/hsmute`, `/hsfollow` — notes, mutes and follows, kept on this device
 - a line from someone sending with no heatsync account draws the emotes they picked, and they wear the flame
 - `/hslogin` — log in (below)

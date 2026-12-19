@@ -118,6 +118,9 @@ function M.search_all(q, cb)
         local function consider(e, provider)
             if type(e) ~= "table" or #out >= MAX_RESULTS or scanned >= MAX_RESULTS then return false end
             scanned = scanned + 1
+            -- a flagged row (the server annotates every result with cw_cats + nsfw) is not offered
+            -- unless the viewer switched its category on: no picture, no tab-complete word
+            if net.is_cw_blocked(e) then return true end
             local name = net.pick_first_str(e, "name", "code")
             local eurl = net.pick_first_str(e, "url", "src")
             local prov = provider or e.provider
@@ -203,6 +206,7 @@ function M.matches(q)
 end
 
 function M.clear()
+    render_cache, render_order = {}, {}
     cache = {}
     order = {}
     inflight = {}

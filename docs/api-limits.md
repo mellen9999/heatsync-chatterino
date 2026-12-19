@@ -13,3 +13,4 @@ the site is the source of truth. the contracts are vendored as vectors (`scripts
 - **overlays and modifiers**: no layer or transform in the api, so a zero-width emote draws inline with a tooltip that says so.
 - **flame on kick/youtube rows**: shown for a sender once a line of theirs carried a heatsync emote map (read off that platform's own account, never a name match from another platform). it can't know a sender who has never shown an emote.
 - **themes**: chatterino can't be recoloured by a plugin; `brand.lua` stays as it is.
+- **content filter on chatterino's own emotes**: chatterino draws 7tv, bttv and ffz channel and global emotes before the plugin sees a message, so `/hscontent` can't hide them. it covers heatsync emotes: lines, your inventory, the picker and tab-complete. the account's content preferences aren't readable with a plugin login, so the switches live on this device and start off.

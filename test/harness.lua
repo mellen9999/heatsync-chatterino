@@ -680,9 +680,9 @@ do
     -- a clean broadcast from the same shape still caches normally (gate isn't over-firing)
     sockets[1].opts.on_text(register_payload({
         type = "emote:broadcast", username = "cleansender", emoteName = "cleanEmote",
-        emoteData = { url = "https://cdn.heatsync.org/e/clean.webp", width = 32, height = 32, cw_cats = { "weapons" } },
+        emoteData = { url = "https://cdn.heatsync.org/e/clean.webp", width = 32, height = 32 },
     }))
-    check(senders.resolve("cleansender", "313133") ~= nil, "senders: cw-gate — a non-sexual/gore category still caches")
+    check(senders.resolve("cleansender", "313133") ~= nil, "senders: cw-gate — an unflagged emote:broadcast still caches")
 end
 
 -- reconnect with backoff after close
@@ -2304,7 +2304,7 @@ do
     local gore = { custom_name = "gore1", url = "https://cdn.heatsync.org/e/g.webp", width = 32, height = 32, cw_cats = { "gore" } }
     check(n.parse_emote_row(gore) == nil, "cw-gate: cw_cats containing 'gore' is skipped")
     local weapons = { custom_name = "wep1", url = "https://cdn.heatsync.org/e/w.webp", width = 32, height = 32, cw_cats = { "weapons" } }
-    check(n.parse_emote_row(weapons) ~= nil, "cw-gate: a non-sexual/gore category (weapons) is NOT skipped")
+    check(n.parse_emote_row(weapons) == nil, "cw-gate: weapons is skipped too (every category starts hidden)")
 end
 -- parse_emote_row a/u fields: present when the row carries them, absent (nil)
 -- when it doesn't — a row with no dates renders exactly as before the gate
@@ -6854,6 +6854,103 @@ do
     tp.flush()
     check(http_answer("/api/emote-tickets/" .. I8, { refs = { FlakyPog = { p = "hs", id = "hashflak1", url = "https://cdn.heatsync.org/e/901.webp" } } }) ~= nil,
         "tickets: a failed ticket is asked again after a short wait")
+end
+
+
+-- ===== content categories: hide exactly what the viewer has off, fail closed =====
+do
+    local cw = require("cw")
+    local net = require("net")
+    local seventv = require("seventv")
+    local function row(extra)
+        local r = { name = "cwrow", url = "https://cdn.heatsync.org/e/cw.webp", width = 32, height = 32 }
+        for k, v in pairs(extra) do r[k] = v end
+        return r
+    end
+    local function blocked(extra) return net.is_cw_blocked(row(extra)) end
+    local function say(...) commands["/hscontent"]({ words = { "/hscontent", ... }, channel = chan }) end
+
+    -- default: nothing switched on, every flagged row held
+    cw.set_shown({})
+    check(not blocked({}), "content: an unflagged row is shown")
+    check(not blocked({ nsfw = false, cw_cats = {} }), "content: nsfw=false + empty cw_cats is shown")
+    for _, c in ipairs({ "sexual", "gore", "drugs", "hate", "weapons", "nsfw", "violence", "drug", "weapon" }) do
+        check(blocked({ cw_cats = { c } }), "content: default hides cw_cats " .. c)
+    end
+    check(blocked({ nsfw = true }), "content: default hides nsfw=true")
+    check(blocked({ cw_cats = { "mystery" } }), "content: an unknown category is hidden")
+    check(blocked({ cw_cats = { "csam" } }), "content: csam is hidden")
+    check(blocked({ cw_cats = "sexual" }) and blocked({ cw_cats = { 7 } }) and blocked({ nsfw = "yes" }),
+        "content: an odd flag shape is hidden, not guessed at")
+    check(blocked({ cw_cats = { "gore", "drugs" } }), "content: a multi-category row is hidden")
+
+    -- a switched-on category shows, and only that one
+    cw.set_shown({ sexual = true })
+    check(not blocked({ cw_cats = { "sexual" } }) and not blocked({ nsfw = true }), "content: sexual on shows sexual + nsfw")
+    check(blocked({ cw_cats = { "gore" } }) and blocked({ cw_cats = { "drugs" } }) and blocked({ cw_cats = { "hate" } }),
+        "content: sexual on still hides gore, drugs, hate")
+    check(blocked({ cw_cats = { "sexual", "hate" } }), "content: a row also flagged for an off category stays hidden")
+    check(blocked({ nsfw = true, cw_cats = { "sexual", "csam" } }), "content: an unswitchable category is never shown")
+    cw.set_shown({ sexual = true, gore = true, drugs = true, hate = true, weapons = true })
+    check(not blocked({ cw_cats = { "sexual", "gore", "drugs", "hate", "weapons" } }), "content: all on shows every known category")
+    check(blocked({ cw_cats = { "mystery" } }), "content: all on still hides an unknown category")
+    cw.set_shown({})
+
+    -- the command: adult categories need the 18 confirmation, persist, and undo
+    say("drugs", "on")
+    check(blocked({ cw_cats = { "drugs" } }), "content: /hscontent drugs on without 18 changes nothing")
+    say("drugs", "on", "18")
+    check(not blocked({ cw_cats = { "drugs" } }) and blocked({ cw_cats = { "hate" } }), "content: /hscontent drugs on 18 shows drugs only")
+    check((net.read_data("content.txt") or ""):find("drugs", 1, true) ~= nil, "content: the switch is saved on this device")
+    say("bogus", "on", "18")
+    check(blocked({ cw_cats = { "bogus" } }), "content: an unknown category name changes nothing")
+    say("drugs", "off")
+    check(blocked({ cw_cats = { "drugs" } }), "content: /hscontent drugs off hides it again")
+    say("hate", "on", "18"); say("off")
+    check(blocked({ cw_cats = { "hate" } }) and (net.read_data("content.txt") or "") == "", "content: /hscontent off hides everything and clears the file")
+
+    -- the viewer's own inventory: a held row never becomes a picture (it stays plain text)
+    check(net.parse_emote_row(row({ custom_name = "ownGore", cw_cats = { "gore" } })) == nil, "content: own inventory row in an off category is dropped")
+    say("gore", "on", "18")
+    check(net.parse_emote_row(row({ custom_name = "ownGore", cw_cats = { "gore" } })) ~= nil, "content: own inventory row shows once its category is on")
+    say("off")
+
+    -- catalog search (picker + tab-complete): held rows are neither offered nor given a picture
+    local got
+    seventv.search_all("cwq", function(list) got = list end)
+    http_answer("/api/emote-search?q=cwq", { merged = {
+        { name = "cwClean", url = "https://cdn.7tv.app/emote/0C/1x.webp", provider = "7tv" },
+        { name = "cwLewd", url = "https://cdn.7tv.app/emote/0L/1x.webp", provider = "7tv", cw_cats = { "sexual" }, nsfw = true },
+        { name = "cwDrug", url = "https://cdn.7tv.app/emote/0D/1x.webp", provider = "7tv", cw_cats = { "drugs" } },
+        { name = "cwWeird", url = "https://cdn.7tv.app/emote/0W/1x.webp", provider = "7tv", cw_cats = { "mystery" } },
+    } })
+    local names = {}
+    for _, e in ipairs(got or {}) do names[e.name] = true end
+    check(names.cwClean and not names.cwLewd and not names.cwDrug and not names.cwWeird, "content: catalog search drops flagged rows by default")
+    check(seventv.resolve_render("cwLewd") == nil and seventv.resolve_render("cwDrug") == nil, "content: a held catalog emote gets no picture")
+    check(seventv.resolve_render("cwClean") ~= nil, "content: a clean catalog emote still gets its picture")
+    say("sexual", "on", "18")
+    got = nil
+    seventv.search_all("cwq2", function(list) got = list end)
+    http_answer("/api/emote-search?q=cwq2", { merged = {
+        { name = "cwLewd2", url = "https://cdn.7tv.app/emote/0M/1x.webp", provider = "7tv", cw_cats = { "sexual" }, nsfw = true },
+        { name = "cwDrug2", url = "https://cdn.7tv.app/emote/0N/1x.webp", provider = "7tv", cw_cats = { "drugs" } },
+    } })
+    names = {}
+    for _, e in ipairs(got or {}) do names[e.name] = true end
+    check(names.cwLewd2 and not names.cwDrug2, "content: a switched-on category appears in catalog search, the rest stay out")
+    say("off")
+    check(seventv.resolve_render("cwLewd2") == nil, "content: switching off drops the cached picture too")
+
+    -- a fresh start reads the saved switches, and a damaged file reads as nothing on
+    net.write_data("content.txt", "hate\n\n  Sexual \nwhatever\n")
+    local live_store = package.loaded.store
+    package.loaded.store = nil
+    require("store")
+    package.loaded.store = live_store
+    check(cw.is_shown("hate") and cw.is_shown("sexual") and not cw.is_shown("gore"), "content: boot reads content.txt, junk lines ignored")
+    net.write_data("content.txt", "")
+    cw.set_shown({})
 end
 
 -- ===== the site's contract vectors (law, marks, tickets, mention match, kick leg): test/vectors.lua =====
