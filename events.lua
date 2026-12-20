@@ -27,26 +27,54 @@ local TAG = { kick = "[K] ", youtube = "[Y] " }
 -- a frame names the same event twice (a kick room's replay on reconnect, a webhook retry): one row
 local first_time = require("seen").new(256)
 
-local function clean_cost(v)
+local function clean_count(v)
     local n = tonumber(v)
     if not n or n ~= n or n <= 0 or n > 1e12 then return nil end
     return string.format("%d", math.floor(n))
 end
 
--- ----- one builder per frame type: (msg) -> body text, signature  (nil = nothing to say) -----
+-- ----- one builder per frame type: (msg, channel) -> body text, signature  (nil = nothing to say) -----
 local function redeem_body(m)
     local user, title = net.safe_text(m.user, USER_MAX), net.safe_text(m.title, TITLE_MAX)
     if not user or not title then return nil end
-    local cost, input = clean_cost(m.cost), net.safe_text(m.input, INPUT_MAX)
+    local cost, input = clean_count(m.cost), net.safe_text(m.input, INPUT_MAX)
     if input then input = string.match(input, "^%s*(.-)%s*$") end
     if input == "" then input = nil end
     local body = user .. ' redeemed "' .. title .. '"' .. (cost and (" (" .. cost .. ")") or "") .. (input and (": " .. input) or "")
     return body, table.concat({ user, title, tostring(cost), tostring(input) }, "\1")
 end
 
--- type → { on = the store switch, fill, glyph, body }
+local function raid_body(m, channel)
+    local target = net.safe_text(m.target, USER_MAX)
+    if not target then return nil end
+    local viewers = clean_count(m.viewers)
+    return channel .. " raided " .. target .. (viewers and (" with " .. viewers .. " viewers") or ""), target .. "\1" .. tostring(viewers)
+end
+
+local function hype_body(started)
+    return function(m, channel)
+        local level = clean_count(m.level) or "1"
+        return channel .. (started and (" hype train started (level " .. level .. ")") or (" hype train ended at level " .. level)), level
+    end
+end
+
+-- a poll or prediction: the server wrote the row's words; capped again here, it is a frame off the wire.
+-- one id and phase is one row for good (a rejoin replays it), so these carry no minute
+local function note_body(m)
+    local text = net.safe_text(m.message, NOTE_MAX)
+    if not text then return nil end
+    local id = net.safe_text(m.id, 64)
+    return text, (id or text) .. "\1" .. tostring(m.phase)
+end
+
+-- type → { on = the store switch, fill, glyph, body, minute = the same words a minute later are a new event }
 local KINDS = {
-    ["stream:redeem"] = { on = "redeems_enabled", fill = "teal", glyph = "🎁", body = redeem_body },
+    ["stream:redeem"] = { on = "redeems_enabled", fill = "teal", glyph = "🎁", body = redeem_body, minute = true },
+    ["stream:raid"] = { on = "raids_enabled", fill = "purple", glyph = "⚔", body = raid_body, minute = true },
+    ["stream:hype-start"] = { on = "hype_enabled", fill = "olive", glyph = "🚂", body = hype_body(true), minute = true },
+    ["stream:hype-end"] = { on = "hype_enabled", fill = "olive", glyph = "🚂", body = hype_body(false), minute = true },
+    ["stream:poll"] = { on = "polls_enabled", fill = "olive", glyph = "📊", body = note_body },
+    ["stream:prediction"] = { on = "predictions_enabled", fill = "olive", glyph = "🔮", body = note_body },
 }
 
 local function label_color(fill)
@@ -71,10 +99,11 @@ function M.handle(msg)
         if not platform or not channel then return end
         local tabs = multichat.room_tabs(platform, channel)
         if #tabs == 0 then return end
-        local body, sig = kind.body(msg)
+        local body, sig = kind.body(msg, channel)
         if not body then return end
         -- the minute keeps a viewer who redeems the same thing again later from being swallowed
-        if not first_time(msg.type .. "\1" .. platform .. "\1" .. channel .. "\1" .. sig .. "\1" .. tostring(math.floor(net.now() / 60))) then return end
+        local when = kind.minute and tostring(math.floor(net.now() / 60)) or ""
+        if not first_time(msg.type .. "\1" .. platform .. "\1" .. channel .. "\1" .. sig .. "\1" .. when) then return end
         local line = (TAG[platform] or "") .. body
         for _, cc in ipairs(tabs) do
             pcall(function()

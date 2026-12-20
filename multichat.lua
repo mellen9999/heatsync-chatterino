@@ -785,6 +785,7 @@ end
 -- server's sentence is untrusted — clamped like every other spliced string.
 local function handle_kick_support(m, kind)
     if type(m) ~= "table" or type(m.channel) ~= "string" then return end
+    if not store.subs_enabled() then return end
     local who = net.safe_text(m.username, 100) or "anonymous"
     local body, sig
     if kind == "kicks" then
@@ -804,8 +805,11 @@ local function handle_kick_support(m, kind)
     end
     local note = net.safe_text(kind == "kicks" and m.message or nil, 140)
     if note then body = body .. " · " .. note end
-    -- the same event can be delivered twice (a rejoin replays it): once per minute
-    local key = "kev\1" .. string.lower(m.channel) .. "\1" .. sig .. "\1" .. tostring(math.floor(net.now() / 60))
+    -- the same event can be delivered twice (a rejoin replays it, the day's backfill carries what the live
+    -- frame did): by the id the server stamped on it, else once per minute
+    local id = type(m.id) == "string" and m.id ~= "" and #m.id <= 80 and m.id or nil
+    local key = id and ("kid\1" .. id)
+        or ("kev\1" .. string.lower(m.channel) .. "\1" .. sig .. "\1" .. tostring(math.floor(net.now() / 60)))
     if is_dup("kev", key) then return end
     inject({ platform = "kick", channel = m.channel, text = body, fill = "navy", display = who, username = who })
 end
@@ -874,6 +878,24 @@ function M.dispatch(msg)
         return true
     elseif t == "kick-kicks-event" then
         handle_kick_support(msg, "kicks")
+        return true
+    elseif t == "kick-notices-backfill" then
+        -- the last day's subs and KICKs gifts, sent once when a kick room is joined: history, so it rides the
+        -- history switch; oldest first, each the line its live frame drew (same id, so never twice)
+        if type(msg.notices) == "table" and store.backfill_enabled() then
+            local list = {}
+            for i = batch_start(msg.notices), #msg.notices do
+                local n = msg.notices[i]
+                if type(n) == "table" and (n.type == "kick-sub-event" or n.type == "kick-kicks-event") then list[#list + 1] = n end
+            end
+            for i, n in ipairs(list) do n.order = i end
+            table.sort(list, function(a, b)
+                local ta, tb = tonumber(a.timestamp) or 0, tonumber(b.timestamp) or 0
+                if ta ~= tb then return ta < tb end
+                return a.order < b.order
+            end)
+            for _, n in ipairs(list) do handle_kick_support(n, n.type == "kick-kicks-event" and "kicks" or "sub") end
+        end
         return true
     elseif t == "kick-chat-backfill" then
         if type(msg.messages) == "table" then

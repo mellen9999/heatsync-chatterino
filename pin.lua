@@ -3,8 +3,10 @@
 -- `<platform>/<channel>` room the plugin already joins, so showing it costs no
 -- new subscription. GET /api/pin catches a pin that was set before we joined.
 --
--- where it shows: a twitch room → that twitch tab; a kick room → every twitch tab
--- the kick source is merged into (tagged [K] like multichat lines).
+-- where it shows: a twitch room → that twitch tab; a kick or youtube room → every twitch
+-- tab the source is merged into (tagged [K] / [Y] like multichat lines). youtube's pin is
+-- the stream's own pinned banner (the server sends it when the youtube source attaches, on
+-- the room named by the source), so it has no jump link and no GET to catch up on.
 --
 -- this module only ever shows the pin (the socket is anonymous). setting or
 -- clearing one is the opt-in login's job: cmd_account.pin_message / pin_clear.
@@ -27,10 +29,17 @@ local MAX_TRACKED = 256 -- shown-pin memory is bounded; a reset only costs one r
 local shown = {}
 local shown_n = 0
 
+-- a twitch / kick room is a login; a youtube room is the routing tag the source was merged by (a handle
+-- or a link, any characters but control bytes)
 local function room_ok(platform, channel)
-    return (platform == "twitch" or platform == "kick") and type(channel) == "string"
-        and string.find(channel, "^[a-z0-9_-]+$") ~= nil and #channel <= 64
+    if type(channel) ~= "string" then return false end
+    if platform == "twitch" or platform == "kick" then
+        return string.find(channel, "^[a-z0-9_-]+$") ~= nil and #channel <= 64
+    end
+    return platform == "youtube" and channel ~= "" and #channel <= 200 and string.find(channel, "%c") == nil
 end
+
+local TAG = { kick = "[K]", youtube = "[Y]" }
 
 local function remember(key, id)
     if shown[key] == nil then
@@ -47,7 +56,7 @@ end
 -- tabs a room's pin belongs in
 local function targets(platform, channel)
     if platform == "twitch" then return { channel } end
-    return multichat.tabs_for("kick", channel)
+    return multichat.tabs_for(platform == "youtube" and "yt" or "kick", channel)
 end
 
 local function tab_of(name)
@@ -75,11 +84,12 @@ local function clean(pin)
         color = color, content = content }
 end
 
--- the line: [K]? 📌 pinned · <name>: <content>. a real message so the name is a
+-- the line: [K]/[Y]? 📌 pinned · <name>: <content>. a real message so the name is a
 -- username-style element and the content can jump to the original twitch line.
-local function build(p, kick, mention)
+local function build(p, platform, mention)
     local elems = {}
-    if kick then elems[#elems + 1] = { type = "text", text = "[K]", color = brand.palette.green } end
+    local tag = TAG[platform]
+    if tag then elems[#elems + 1] = { type = "text", text = tag, color = platform == "kick" and brand.palette.green or brand.palette.red } end
     elems[#elems + 1] = { type = "text", text = "📌 pinned", color = brand.palette.cyan }
     if mention then
         elems[#elems + 1] = { type = "mention", display_name = p.name .. ":", login_name = p.login,
@@ -89,7 +99,7 @@ local function build(p, kick, mention)
             flags = c2.MessageElementFlag and c2.MessageElementFlag.Username }
     end
     local body = { type = "text", text = p.content }
-    if not kick and p.mid and c2.LinkType and c2.LinkType.JumpToMessage then
+    if platform == "twitch" and p.mid and c2.LinkType and c2.LinkType.JumpToMessage then
         body.link = { type = c2.LinkType.JumpToMessage, value = p.mid }
     end
     elems[#elems + 1] = body
@@ -102,13 +112,13 @@ local function build(p, kick, mention)
     }
 end
 
-local function add_line(ch, p, kick)
+local function add_line(ch, p, platform)
     -- richest shape first; each failure steps down, the last step can't be missing
     for _, mention in ipairs({ true, false }) do
-        if pcall(function() ch:add_message(net.new_message(build(p, kick, mention))) end) then return end
+        if pcall(function() ch:add_message(net.new_message(build(p, platform, mention))) end) then return end
     end
     pcall(function()
-        ch:add_system_message("[heatsync] " .. (kick and "[K] " or "") .. "📌 " .. p.name .. ": " .. p.content)
+        ch:add_system_message("[heatsync] " .. (TAG[platform] and (TAG[platform] .. " ") or "") .. "📌 " .. p.name .. ": " .. p.content)
     end)
 end
 
@@ -121,7 +131,7 @@ local function show(platform, channel, pin)
         local ch = tab_of(tab)
         if ch and shown[key] ~= p.id then
             remember(key, p.id)
-            add_line(ch, p, platform == "kick")
+            add_line(ch, p, platform)
         end
     end
 end
@@ -134,7 +144,7 @@ local function cleared(platform, channel)
         if ch and shown[key] ~= nil then
             forget(key)
             pcall(function()
-                ch:add_system_message("[heatsync] " .. (platform == "kick" and "[K] " or "") .. "📌 pin cleared")
+                ch:add_system_message("[heatsync] " .. (TAG[platform] and (TAG[platform] .. " ") or "") .. "📌 pin cleared")
             end)
         end
     end
@@ -158,7 +168,7 @@ function M.fetch(platform, channel)
     if not store.pin_enabled() then return end
     if type(channel) ~= "string" then return end
     channel = string.lower(channel)
-    if not room_ok(platform, channel) then return end
+    if platform == "youtube" or not room_ok(platform, channel) then return end -- youtube's pin arrives on attach, there is no GET
     net.get_json(net.ORIGIN .. "/api/pin?platform=" .. platform .. "&channel=" .. net.percent_encode(channel), 8000,
         function(payload)
             if type(payload) == "table" and payload.pin ~= nil then show(platform, channel, payload.pin) end

@@ -31,7 +31,7 @@ the plugin asks your chatterino build what it can do and degrades one feature at
 - `/hsnote`, `/hsmute`, `/hsfollow` — notes, mutes and follows, kept on this device
 - a kick or youtube line a moderator deletes, or from a chatter they ban or time out, is marked the way chatterino marks a deleted twitch line (a ban or timeout also says who and for how long). no command, nothing to set up
 - `/hsbadges` — a merged kick line's roles show as short coloured words before the name (`mod`, `vip`, `sub`, `og`…), the same words the extension and the desktop app use. on by default, `/hsbadges off` hides them
-- `/hsredeems` — a channel-point redeem, with the words the viewer typed, shows as a row in kick rooms you merged and in a connected streamer's twitch tab. on by default, `/hsredeems off` hides them
+- stream events — a row for a channel-point redeem (with the words the viewer typed), a raid out, a hype train, a poll and a prediction, for kick rooms you merged and for a connected streamer's twitch tab; a kick room's subs and KICKs gifts (the day's missed ones load when you merge it); a youtube stream's pinned banner. all on by default, each with its own switch: `/hsredeems`, `/hsraids`, `/hshype`, `/hspolls`, `/hspredictions`, `/hssubs`, `/hspin` (say `off` after it, e.g. `/hshype off`). chatterino's own twitch rows (subs, a raid coming in, bits) are unchanged
 - a line from someone sending with no heatsync account draws the emotes they picked, and they wear the flame
 - `/hslogin` — log in (below)
 

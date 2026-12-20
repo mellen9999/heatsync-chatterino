@@ -147,6 +147,16 @@ function M.register(get_login)
     -- stream-event rows (events.lua): one plainly named switch per kind, all on
     flag_command("/hsredeems", "redeem rows", store.redeems_enabled, store.set_redeems,
         "a channel-point redeem (with what the viewer typed) shows as a row in kick rooms you merged and in a connected streamer's twitch tab")
+    flag_command("/hsraids", "raid rows", store.raids_enabled, store.set_raids,
+        "a streamer raiding another channel shows as a row (a raid coming in is chatterino's own)")
+    flag_command("/hshype", "hype train rows", store.hype_enabled, store.set_hype,
+        "a hype train starting or ending shows as a row")
+    flag_command("/hspolls", "poll rows", store.polls_enabled, store.set_polls,
+        "a connected streamer's poll opening and closing shows as a row")
+    flag_command("/hspredictions", "prediction rows", store.predictions_enabled, store.set_predictions,
+        "a connected streamer's prediction opening, locking and resolving shows as a row")
+    flag_command("/hssubs", "kick sub rows", store.subs_enabled, store.set_subs,
+        "a kick sub, resub, gift or KICKs gift shows as a navy row in the tabs the room is merged into, and the day's missed ones load when you merge it")
 
     -- flame marker toggle (the 🔥 tag on heatsync users' messages)
     c2.register_command("/hsflame", function(ctx)
@@ -229,7 +239,10 @@ function M.register(get_login)
         u.sysmsg(ctx, "multichat: " .. multichat.summary())
         u.sysmsg(ctx, "flagged emotes: " .. content_state() .. " (/hscontent)")
         u.sysmsg(ctx, "live status: " .. (store.live_enabled() and "on" or "off") .. " (/hslive on|off)")
-        u.sysmsg(ctx, "redeem rows: " .. (store.redeems_enabled() and "on" or "off") .. " (/hsredeems on|off)")
+        u.sysmsg(ctx, "stream event rows: redeems " .. (store.redeems_enabled() and "on" or "off") .. " (/hsredeems) · raids " ..
+            (store.raids_enabled() and "on" or "off") .. " (/hsraids) · hype " .. (store.hype_enabled() and "on" or "off") .. " (/hshype) · polls " ..
+            (store.polls_enabled() and "on" or "off") .. " (/hspolls) · predictions " .. (store.predictions_enabled() and "on" or "off") ..
+            " (/hspredictions) · kick subs " .. (store.subs_enabled() and "on" or "off") .. " (/hssubs)")
         u.sysmsg(ctx, "moment spikes: " .. (store.spikes_enabled() and "on" or "off") .. " (/hsmoments on|off)")
         u.sysmsg(ctx, "pinned message: " .. (store.pin_enabled() and "on" or "off") .. " (/hspin on|off)")
         local hc, hp = heat.stats()
@@ -270,7 +283,7 @@ function M.register(get_login)
         u.sysmsg(ctx, "emotes: :name tab-complete · /hsemotes menu · /hsfind <q> search · /hsinv <user> [page] · /hsgif [query] [page] gifs")
         u.sysmsg(ctx, "archive: /hssearch <q> posts · /hschat <q> [@user] [#chan] chat-logs · /hslogs <user> [chan] · /hsmoments [<n>h] [plat] [pg] · /hsmoments on|off live spikes · /hshot [plat] [pg] · /hswhois <user> · /hscard <user>")
         u.sysmsg(ctx, "pings: /hsnoping <user> <twitch|kick|yt> · /hsunnoping <user> <plat> · /hsnopinglist (work logged out; logged in, the list syncs to your account)")
-        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hsredeems · /hspin · /hsflame · /hscontent · /hsheat · /hsbadges · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsholiday · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
+        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hsredeems · /hsraids · /hshype · /hspolls · /hspredictions · /hssubs · /hspin · /hsflame · /hscontent · /hsheat · /hsbadges · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsholiday · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
         u.sysmsg(ctx, "people (kept on this device; /hslogin moves them to your account): /hsnote <user> [text|-] · /hsmute <user> [plat] · /hsunmute <user> · /hsmutelist · /hsfollow <user> · /hsunfollow <user>")
         u.sysmsg(ctx, "log in (optional): /hslogin · /hslogout · /hspin clear + right-click a message to pin it (need a login: heatsync checks you moderate the channel) · /hsblock and /hsunblock sync to your account")
         u.sysmsg(ctx, "system: /hsstatus · /hsrefresh · /hsarchive on|off · /hsclear")

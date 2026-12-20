@@ -284,6 +284,11 @@ M.backfill_enabled, M.set_backfill = flag("backfill.txt")
 M.mentions_enabled, M.set_mentions = flag("mentions.txt")
 -- stream-event rows (events.lua), one switch each, all on: a streamer's room says what happens in it
 M.redeems_enabled, M.set_redeems = flag("redeems.txt")
+M.raids_enabled, M.set_raids = flag("raids.txt")
+M.hype_enabled, M.set_hype = flag("hype-train.txt")
+M.polls_enabled, M.set_polls = flag("polls.txt")
+M.predictions_enabled, M.set_predictions = flag("predictions.txt")
+M.subs_enabled, M.set_subs = flag("kick-subs.txt") -- kick sub and KICKs rows (multichat.lua)
 M.kickbadges_enabled, M.set_kickbadges = flag("kickbadges.txt") -- kick role badges on merged kick lines
 
 -- ----- opt-in flags (off by default) -----
