@@ -27,6 +27,7 @@ local store = require("store")
 local multichat = require("multichat")
 local recents = require("recents")
 local live = require("live")
+local events = require("events")
 local pin = require("pin")
 local spike = require("spike")
 local heat = require("heat")
@@ -221,6 +222,8 @@ local function on_ws_event(msg)
     if multichat.dispatch(msg) then return end
     -- opt-in go-live / went-offline lines for linked kick/yt sources
     if live.handle(msg) then return end
+    -- redeems, raids out, hype trains, polls, predictions: a row each, one switch each
+    if events.handle(msg) then return end
     -- the channel's heatsync pinned message (view-only)
     if pin.handle(msg) then return end
     -- opt-in moment spikes for channels open here

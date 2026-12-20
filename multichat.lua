@@ -520,6 +520,22 @@ function M.tabs_for(platform, channel)
     return out
 end
 
+-- the tabs a stream-event room belongs in: for kick / youtube ("yt") the tabs the source is
+-- merged into, for twitch the channel's own open tab (named by its login) — only a tab that
+-- really is a twitch channel counts, so a same-named other split never gets it.
+function M.room_tabs(platform, channel)
+    if platform == "youtube" then platform = "yt" end
+    if type(channel) ~= "string" then return {} end
+    if platform ~= "twitch" then return M.tabs_for(platform, channel) end
+    if not string.match(channel, "^[a-z0-9_]+$") then return {} end
+    local ok, is_tw = pcall(function()
+        local ch = c2.Channel.by_name(channel)
+        if not (ch and ch:is_valid()) then return false end
+        return ch:is_twitch_channel() ~= false
+    end)
+    return (ok and is_tw) and { channel } or {}
+end
+
 function M.list(cc_name)
     local out = {}
     if links[cc_name] then

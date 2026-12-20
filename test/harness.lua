@@ -7096,6 +7096,26 @@ do
     cw.set_shown({})
 end
 
+-- ===== stream events on a room (redeems, raids, hype, polls, predictions, kick notices, youtube pin): test/events.lua =====
+do
+    local lane = {
+        chan = chan, channels = channels, fake_channel = fake_channel, commands = commands, advance = advance,
+        -- one frame as the server sends it, on the socket that is live now. the suite's long clock jumps let the
+        -- idle watchdog recycle the socket (when, depends on the jitter), so bring a fresh one up first: open the
+        -- newest if it is still open, else let the backoff reconnect fire and try again
+        frame = function(t)
+            for _ = 1, 6 do
+                if ws.connected then break end
+                local s = sockets[#sockets]
+                if not s.closed then s.opts.on_open() end
+                if not ws.connected then advance(70000) end
+            end
+            sockets[#sockets].opts.on_text(register_payload(t))
+        end,
+    }
+    dofile(PLUGIN .. "/test/events.lua")(check, lane)
+end
+
 -- ===== the site's contract vectors (law, marks, tickets, mention match, kick leg): test/vectors.lua =====
 dofile(PLUGIN .. "/test/vectors.lua")(check, PLUGIN, host_os)
 

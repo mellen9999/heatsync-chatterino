@@ -58,20 +58,6 @@ local function emit(platform, channel, live, game, title)
     end
 end
 
--- the tabs a (platform, channel) update belongs in: a merged source's linked
--- tabs, or for twitch the channel's own tab (named by its login). only a tab that
--- is really a twitch channel counts, so a same-named other split never gets it.
-local function tabs_for(platform, channel)
-    if platform ~= "twitch" then return multichat.tabs_for(platform, channel) end
-    if not string.match(channel, "^[a-z0-9_]+$") then return {} end
-    local ok, is_tw = pcall(function()
-        local ch = c2.Channel.by_name(channel)
-        if not (ch and ch:is_valid()) then return false end
-        return ch:is_twitch_channel() ~= false
-    end)
-    return (ok and is_tw) and { channel } or {}
-end
-
 -- last game/title shown per source, so a re-emit of the same update (the server
 -- reconciles) doesn't repeat the line. bounded; a reset costs one repeat.
 local last_update = {}
@@ -88,7 +74,7 @@ local function emit_update(platform, msg)
     local game_changed = game ~= nil and msg.game ~= msg.prevGame
     local title_changed = title ~= nil and msg.title ~= msg.prevTitle
     if not game_changed and not title_changed then return end
-    local tabs = tabs_for(platform, string.lower(channel))
+    local tabs = multichat.room_tabs(platform, string.lower(channel))
     if #tabs == 0 then return end
     local key = platform .. "/" .. string.lower(channel)
     local sig = tostring(game) .. "\1" .. tostring(title)
