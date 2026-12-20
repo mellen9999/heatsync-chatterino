@@ -29,6 +29,8 @@ the plugin asks your chatterino build what it can do and degrades one feature at
 - `/hshot` — the hottest live streams
 - `/hscontent` — flagged heatsync emotes (sexual, gore, drugs, hate, weapons) are hidden until you switch a category on, per device. a hidden emote in a line shows as a coloured `[sexual]` / `[gore]` / `[drugs]` / `[hate]` marker (`[hidden]` for a category nobody can switch on) instead of its picture, yours included. chatterino's own 7tv/bttv/ffz emotes are not filtered by these toggles
 - `/hsnote`, `/hsmute`, `/hsfollow` — notes, mutes and follows, kept on this device
+- a kick or youtube line a moderator deletes, or from a chatter they ban or time out, is marked the way chatterino marks a deleted twitch line (a ban or timeout also says who and for how long). no command, nothing to set up
+- `/hsbadges` — a merged kick line's roles show as short coloured words before the name (`mod`, `vip`, `sub`, `og`…), the same words the extension and the desktop app use. on by default, `/hsbadges off` hides them
 - `/hsredeems` — a channel-point redeem, with the words the viewer typed, shows as a row in kick rooms you merged and in a connected streamer's twitch tab. on by default, `/hsredeems off` hides them
 - a line from someone sending with no heatsync account draws the emotes they picked, and they wear the flame
 - `/hslogin` — log in (below)

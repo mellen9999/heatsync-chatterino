@@ -25,17 +25,7 @@ local NOTE_MAX = 600 -- a poll / prediction row's words, written by the server, 
 local TAG = { kick = "[K] ", youtube = "[Y] " }
 
 -- a frame names the same event twice (a kick room's replay on reconnect, a webhook retry): one row
-local SEEN_MAX = 256
-local seen, seen_ring, seen_pos = {}, {}, 0
-local function first_time(sig)
-    if seen[sig] then return false end
-    seen_pos = seen_pos % SEEN_MAX + 1
-    local old = seen_ring[seen_pos]
-    if old ~= nil then seen[old] = nil end
-    seen_ring[seen_pos] = sig
-    seen[sig] = true
-    return true
-end
+local first_time = require("seen").new(256)
 
 local function clean_cost(v)
     local n = tonumber(v)

@@ -43,6 +43,7 @@ local rows = require("rows")
 local namecolor = require("namecolor")
 local mention = require("mention")
 local cw = require("cw")
+local kickbadges = require("kickbadges")
 
 local M = {
     -- fn(routing_tag, status) — wired by init.lua to live.lua's youtube feed.
@@ -558,19 +559,20 @@ function M.on_ws_up()
     end
 end
 
--- which kick channel a merged line came from, by message id, so the right-click
--- menu can pin it (a merged line carries no channel name of its own). a bounded
--- ring: the last 400 kick lines only.
+-- which source a merged line came from, by message id: the right-click menu pins a kick line with it
+-- (a merged line carries no channel name of its own), and a delete / ban finds the lines to strike by it
+-- (strike.lua). `sender` is "kick:<login>" / "yt:<author channel id>" when the line had one. a bounded
+-- ring: the last 400 kick / youtube lines only.
 local LINE_META_MAX = 400
 local line_meta, line_ring, line_ring_i = {}, {}, 0
 local function remember_line(line, hashes)
     if type(line.id) ~= "string" or line.id == "" or #line.id > 80 then return end
-    if line.platform ~= "kick" and not hashes then return end
     line_ring_i = line_ring_i % LINE_META_MAX + 1
     local old = line_ring[line_ring_i]
     if old then line_meta[old] = nil end
     line_ring[line_ring_i] = line.id
-    line_meta[line.id] = { platform = line.platform == "yt" and "youtube" or line.platform, channel = string.lower(line.channel), hashes = hashes }
+    line_meta[line.id] = { platform = line.platform == "yt" and "youtube" or line.platform, channel = string.lower(line.channel),
+        hashes = hashes, sender = line.sender }
 end
 
 function M.line_info(id)
@@ -616,6 +618,7 @@ local function inject_one(cc_name, line, tag, tag_color, display, uname_color, b
         elems[#elems + 1] = { type = "timestamp", time = line.time_ms }
     end
     elems[#elems + 1] = { type = "text", text = tag, color = tag_color }
+    if line.chips then for _, chip in ipairs(line.chips) do elems[#elems + 1] = chip end end
     if flame then elems[#elems + 1] = { type = "text", text = FLAME, trailing_space = true } end
     elems[#elems + 1] = {
         type = "text",
@@ -719,6 +722,10 @@ function inject(line, only)
     end
     remember_line(line, next(line_hashes) and line_hashes or nil)
     line_hashes = nil
+    -- kick's roles (mod, vip, sub…) as short words before the name; chatterino draws twitch's own badges
+    if line.platform == "kick" and not line.fill and store.kickbadges_enabled() then
+        line.chips = kickbadges.chips(line.badges, line.verified)
+    end
 
     -- the flame: a known heatsync sender on a chat line (support rows below have no name to mark)
     local flame = false
@@ -766,6 +773,8 @@ local function handle_kick(d)
         color = d.color,
         time_ms = tonumber(d.timestamp),
         hsEmotes = d.hsEmotes,
+        badges = d.badges,
+        verified = d.isVerified,
         sender = type(d.username) == "string" and d.username ~= "" and #d.username <= 100 and ("kick:" .. string.lower(d.username)) or nil,
         reply_user = type(d.replyTo) == "table" and d.replyTo.username or nil,
     })

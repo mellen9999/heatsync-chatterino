@@ -444,12 +444,14 @@ end
 
 -- a copy of `msg`'s fields around a new element list. `quiet` (a collapsed
 -- community-muted line) drops the text a search or filter would still see and any
--- highlight, so nothing of the muted body survives anywhere.
-function rebuilt(msg, elems, quiet)
+-- highlight, so nothing of the muted body survives anywhere. `add_flags` is OR'd
+-- into the flags (strike.lua marks a moderated line disabled).
+function rebuilt(msg, elems, quiet, add_flags)
     local highlight = msg.highlight_color
     if highlight == "" or quiet then highlight = nil end
     local flags = msg.flags
     if quiet and type(flags) == "number" then flags = flags & ~(c2.MessageFlag.Highlighted or 0) end
+    if add_flags then flags = (type(flags) == "number" and flags or 0) | add_flags end
     return net.new_message({
         flags = flags,
         id = msg.id,
@@ -467,6 +469,7 @@ function rebuilt(msg, elems, quiet)
         elements = elems,
     })
 end
+M.rebuilt = rebuilt
 
 -- best-effort message time for the gate above. server_received_time is a
 -- stable field read directly elsewhere in this file (build_replacement);

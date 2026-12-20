@@ -109,6 +109,8 @@ function M.register(get_login)
 
     flag_command("/hsheat", "heat bars", store.heat_enabled, store.set_heat,
         "a colored bar before the name of chatters with heat on heatsync (hover for the score)")
+    flag_command("/hsbadges", "kick role badges", store.kickbadges_enabled, store.set_kickbadges,
+        "a merged kick line's roles show as short colored words before the name (mod, vip, sub, og…)")
     flag_command("/hsflair", "sub flair", store.flair_enabled, store.set_flair,
         "the sub badge a heatsync user picked shows before their name")
     flag_command("/hscolors", "name colors", store.colors_enabled, store.set_colors,
@@ -235,6 +237,7 @@ function M.register(get_login)
         local nc, np = namecolor.stats()
         u.sysmsg(ctx, "heat bars: " .. (store.heat_enabled() and "on" or "off") .. " (/hsheat on|off) · " ..
             tostring(hc) .. " cached, " .. tostring(hp) .. " pending")
+        u.sysmsg(ctx, "kick role badges: " .. (store.kickbadges_enabled() and "on" or "off") .. " (/hsbadges on|off)")
         u.sysmsg(ctx, "sub flair: " .. (store.flair_enabled() and "on" or "off") .. " (/hsflair on|off) · " ..
             tostring(fc) .. " cached, " .. tostring(fp) .. " pending")
         u.sysmsg(ctx, "name colors: " .. (store.colors_enabled() and "on" or "off") .. " (/hscolors on|off) · " ..
@@ -267,7 +270,7 @@ function M.register(get_login)
         u.sysmsg(ctx, "emotes: :name tab-complete · /hsemotes menu · /hsfind <q> search · /hsinv <user> [page] · /hsgif [query] [page] gifs")
         u.sysmsg(ctx, "archive: /hssearch <q> posts · /hschat <q> [@user] [#chan] chat-logs · /hslogs <user> [chan] · /hsmoments [<n>h] [plat] [pg] · /hsmoments on|off live spikes · /hshot [plat] [pg] · /hswhois <user> · /hscard <user>")
         u.sysmsg(ctx, "pings: /hsnoping <user> <twitch|kick|yt> · /hsunnoping <user> <plat> · /hsnopinglist (work logged out; logged in, the list syncs to your account)")
-        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hsredeems · /hspin · /hsflame · /hscontent · /hsheat · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsholiday · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
+        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hsredeems · /hspin · /hsflame · /hscontent · /hsheat · /hsbadges · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsholiday · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
         u.sysmsg(ctx, "people (kept on this device; /hslogin moves them to your account): /hsnote <user> [text|-] · /hsmute <user> [plat] · /hsunmute <user> · /hsmutelist · /hsfollow <user> · /hsunfollow <user>")
         u.sysmsg(ctx, "log in (optional): /hslogin · /hslogout · /hspin clear + right-click a message to pin it (need a login: heatsync checks you moderate the channel) · /hsblock and /hsunblock sync to your account")
         u.sysmsg(ctx, "system: /hsstatus · /hsrefresh · /hsarchive on|off · /hsclear")

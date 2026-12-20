@@ -28,6 +28,7 @@ local multichat = require("multichat")
 local recents = require("recents")
 local live = require("live")
 local events = require("events")
+local strike = require("strike")
 local pin = require("pin")
 local spike = require("spike")
 local heat = require("heat")
@@ -220,6 +221,8 @@ end
 local function on_ws_event(msg)
     -- multichat (kick/yt live chat injection) claims its own message types
     if multichat.dispatch(msg) then return end
+    -- a deleted / banned kick or youtube line is struck
+    if strike.handle(msg) then return end
     -- opt-in go-live / went-offline lines for linked kick/yt sources
     if live.handle(msg) then return end
     -- redeems, raids out, hype trains, polls, predictions: a row each, one switch each

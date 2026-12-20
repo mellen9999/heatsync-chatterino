@@ -284,6 +284,7 @@ M.backfill_enabled, M.set_backfill = flag("backfill.txt")
 M.mentions_enabled, M.set_mentions = flag("mentions.txt")
 -- stream-event rows (events.lua), one switch each, all on: a streamer's room says what happens in it
 M.redeems_enabled, M.set_redeems = flag("redeems.txt")
+M.kickbadges_enabled, M.set_kickbadges = flag("kickbadges.txt") -- kick role badges on merged kick lines
 
 -- ----- opt-in flags (off by default) -----
 -- the mirror of flag(): only an explicit "1" on disk turns one on. inline

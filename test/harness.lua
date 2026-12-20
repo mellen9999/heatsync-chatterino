@@ -7114,6 +7114,12 @@ do
         end,
     }
     dofile(PLUGIN .. "/test/events.lua")(check, lane)
+
+-- ===== a moderated kick / youtube line is struck: test/strike.lua =====
+    dofile(PLUGIN .. "/test/strike.lua")(check, lane)
+
+-- ===== kick role badges on a merged kick line: test/badges.lua =====
+    dofile(PLUGIN .. "/test/badges.lua")(check, lane)
 end
 
 -- ===== the site's contract vectors (law, marks, tickets, mention match, kick leg): test/vectors.lua =====
