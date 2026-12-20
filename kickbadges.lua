@@ -24,6 +24,7 @@ local ROLES = {
 
 -- the badge elements for a kick line's badge list (and its channel-verified mark), or nil when none
 function M.chips(badges, verified)
+    if verified ~= true and (type(badges) ~= "table" or next(badges) == nil) then return nil end -- the common line: nothing to draw
     local have = {}
     if type(badges) == "table" then
         for i, b in ipairs(badges) do

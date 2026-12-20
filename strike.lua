@@ -44,6 +44,15 @@ local function strike(ch, msg, info)
     return true
 end
 
+-- one line of a tab: struck when it came from `platform`'s `room` and `want(info, msg)` names it. a named
+-- function (not a closure per line) because a busy room's moderation runs it over hundreds of lines
+local function consider(ch, msg, platform, room, want)
+    local info = multichat.line_info(msg.id)
+    if info and info.platform == platform and info.channel == room and want(info, msg) then
+        strike(ch, msg, info)
+    end
+end
+
 -- every line in `tabs` that came from `platform`'s `room` and that `want(info, msg)` names
 local function sweep(tabs, platform, room, want)
     for _, cc in ipairs(tabs) do
@@ -51,12 +60,7 @@ local function sweep(tabs, platform, room, want)
             local ch = c2.Channel.by_name(cc)
             if not (ch and ch:is_valid()) then return end
             for _, msg in ipairs(ch:message_snapshot(DEPTH)) do
-                pcall(function()
-                    local info = multichat.line_info(msg.id)
-                    if info and info.platform == platform and info.channel == room and want(info, msg) then
-                        strike(ch, msg, info)
-                    end
-                end)
+                pcall(consider, ch, msg, platform, room, want)
             end
         end)
     end
