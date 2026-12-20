@@ -7100,6 +7100,7 @@ end
 do
     local lane = {
         chan = chan, channels = channels, fake_channel = fake_channel, commands = commands, advance = advance,
+        http = { queue = http_queue, answer = http_answer, error = http_error },
         -- one frame as the server sends it, on the socket that is live now. the suite's long clock jumps let the
         -- idle watchdog recycle the socket (when, depends on the jitter), so bring a fresh one up first: open the
         -- newest if it is still open, else let the backoff reconnect fire and try again
@@ -7120,6 +7121,9 @@ do
 
 -- ===== kick role badges on a merged kick line: test/badges.lua =====
     dofile(PLUGIN .. "/test/badges.lua")(check, lane)
+
+-- ===== /hskick and /hsyt: one line to a merged source, through the login: test/send.lua =====
+    dofile(PLUGIN .. "/test/send.lua")(check, lane)
 end
 
 -- ===== the site's contract vectors (law, marks, tickets, mention match, kick leg): test/vectors.lua =====
