@@ -270,7 +270,7 @@ do
     local qn = #http_queue
     check(caps.account == false and not account.logged_in(), "account: no http verbs → caps.account false on " .. MODE)
     for _, line in ipairs({ { "/hslogin" }, { "/hslogout" }, { "/hsnote", "bob", "hi" }, { "/hsmute", "bob" }, { "/hsunmute", "bob" },
-        { "/hsmutelist" }, { "/hsfollow", "bob" }, { "/hsunfollow", "bob" }, { "/hspin", "clear" } }) do
+        { "/hsmutelist" }, { "/hsnamed" }, { "/hsfollow", "bob" }, { "/hsunfollow", "bob" }, { "/hspin", "clear" } }) do
         local hb = #added
         local words = { line[1] }
         for i = 2, #line do words[i] = line[i] end

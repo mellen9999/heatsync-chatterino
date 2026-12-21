@@ -6369,6 +6369,81 @@ do
         check(pin_item(fire(tmsg)) == nil, "pin: logged out → no 'pin message'")
     end
 
+    -- ---- /hsnamed: the lines that said your name (the site's own-name list, through the cli twin) ----
+    do
+        local function urls()
+            local out = {}
+            for _, m in ipairs(ch.added) do
+                if type(m) == "table" and m.init then
+                    for _, e in ipairs(m.init.elements) do if e.link and e.link.type == c2.LinkType.Url then out[#out + 1] = e.link.value end end
+                end
+            end
+            return out
+        end
+        logged_out()
+        run("/hsnamed")
+        check(says("needs a heatsync login") and find_req("/api/cli/own-name") == nil, "named: signed out says it needs a login and asks nothing")
+        pair_login({ "chat" })
+        reset_out(); run("/hsnamed")
+        check(says("tick 'account'") and find_req("/api/cli/own-name") == nil, "named: a login without the account scope says so and asks nothing")
+        logged_out()
+        pair_login({ "account" })
+        local function hit(id, who, room, text, plat, ago_ms, url)
+            return { id = id, platform = plat or "twitch", channel = room, username = who:lower(), display_name = who, snippet = text,
+                matched_at = iso(wall() - (ago_ms or 300000)), url = url or ("https://heatsync.org/logs/" .. room) }
+        end
+        reset_out(); run("/hsnamed")
+        local r = find_req("/api/cli/own-name")
+        check(r and r.method == "GET" and r.headers.Authorization == "Bearer " .. TOKEN, "named: GET /api/cli/own-name with the token")
+        http_answer("/api/cli/own-name", { state = "done", on = true, unread = 2, seen = 0, hits = {
+            hit(1, "Bob", "xqc", "hey mellen you there", "twitch", 300000),
+            hit(2, "zed", "kickroom", "mellen!!", "kick", 7200000, "https://evil.example/x"),
+            { id = 3, platform = "youtube", channel = "ytroom", username = "yy", snippet = "snip", matched_at = iso(wall() - 172800000),
+                url = "https://heatsync.org/logs/ytroom", row = { message = "the stored words mellen" } },
+            { id = 4, platform = "nope", channel = "x", username = "q", snippet = "dropped", matched_at = iso(wall()) },
+            "junk", 7, {},
+        } })
+        check(says("3 said your name · 2 new"), "named: the header counts the lines it can place and the new ones")
+        check(says("5m Bob in twitch#xqc: hey mellen you there"), "named: a line shows its age, sender, room and words")
+        check(says("2h zed in kick#kickroom: mellen!!") and says("2d yy in yt#ytroom: the stored words mellen"),
+            "named: age in hours and days, youtube as yt, the stored line's words beat the snippet")
+        local u = urls()
+        check(#u == 2 and u[1] == "https://heatsync.org/logs/xqc" and u[2] == "https://heatsync.org/logs/ytroom",
+            "named: a line is a link to the site's log, a url on another host is not linked")
+        local seenreq = find_req("/api/cli/own-name/seen")
+        check(seenreq and seenreq.method == "POST" and seenreq.payload == "{}" and seenreq.headers.Authorization == "Bearer " .. TOKEN,
+            "named: opening a list with new lines marks it seen (empty body)")
+        http_answer("/api/cli/own-name/seen", { ok = true })
+        reset_out(); run("/hsnamed")
+        http_answer("/api/cli/own-name", { state = "done", on = true, unread = 0, seen = 1, hits = { hit(1, "Bob", "xqc", "hi mellen") } })
+        check(says("1 said your name · newest first") and find_req("/api/cli/own-name/seen") == nil, "named: nothing new, nothing marked seen")
+        local many = {}
+        for i = 1, 20 do many[i] = hit(i, "u" .. i, "room", "mellen " .. i) end
+        reset_out(); run("/hsnamed"); http_answer("/api/cli/own-name", { state = "done", unread = 20, hits = many })
+        check(says("20 said your name · 20 new") and says("… +8 more") and not says("mellen 13"), "named: twelve lines are printed, the rest counted")
+        for state, frag in pairs({ off = "switched off", ["no-name"] = "no twitch, kick or youtube name", ["setting-up"] = "setting up" }) do
+            reset_out(); run("/hsnamed"); http_answer("/api/cli/own-name", { state = state, hits = {}, unread = 0 })
+            check(says(frag) and find_req("/api/cli/own-name/seen") == nil, "named: state " .. state .. " says what to do")
+        end
+        reset_out(); run("/hsnamed"); http_answer("/api/cli/own-name", { state = "done", hits = {}, unread = 0 })
+        check(says("nobody said your name"), "named: an empty list says so")
+        reset_out(); run("/hsnamed"); http_answer("/api/cli/own-name", { state = "pending", hits = {}, unread = 0 })
+        check(says("still looking back"), "named: the first look back still running says so")
+        reset_out(); run("/hsnamed"); http_error("/api/cli/own-name", 404, { error = "not found" })
+        check(says("doesn't have this yet") and account.logged_in(), "named: a server without the route says so quietly and keeps the login")
+        reset_out(); run("/hsnamed"); http_error("/api/cli/own-name", 403, { error = "log in again", error_code = "consent_outdated" })
+        check(says("log in again to allow this") and account.logged_in(), "named: an outdated consent says to log in again")
+        reset_out(); run("/hsnamed"); http_error("/api/cli/own-name", 429, { error = "slow" })
+        check(says("slow down"), "named: a rate limit says to wait")
+        local fine = true
+        for _, body in ipairs({ {}, "str", 42, { state = 5 }, { state = "done", hits = "x", unread = "y" }, { state = "done", hits = { { row = 5, channel = {}, platform = {} } }, unread = 0 / 0 },
+            { state = "done", hits = { { platform = "kick", channel = "a", snippet = {}, matched_at = 5 } }, unread = -3 } }) do
+            if not pcall(function() reset_out(); run("/hsnamed"); http_answer("/api/cli/own-name", body) end) then fine = false end
+        end
+        check(fine, "named: a malformed answer never throws")
+        logged_out()
+    end
+
     -- ---- 403 / 401 from the server ----
     pair_login({ "account" })
     do
@@ -6581,6 +6656,7 @@ do
                 sync.get_following(function() end); http_answer("/api/cli/following", body)
                 run("/hsnote bob"); http_answer("/api/profile/bob", { profile = { id = 77 } }); http_answer("/api/cli/user-notes/77", body)
                 run("/hsmutelist"); http_answer("/api/cli/mutes", body)
+                run("/hsnamed"); http_answer("/api/cli/own-name", body)
                 run("/hsmute zed"); http_answer("/api/cli/mutes", body)
                 run("/hsfollow bob"); http_answer("/api/cli/follow/77", body)
                 run("/hspin clear"); http_answer("/api/cli/pin", body)
@@ -6760,7 +6836,7 @@ do
         local sys = { words = { "/hshelp" }, channel = { add_system_message = function(_, t) seen[#seen + 1] = t end, add_message = function() end, get_name = function() return "x" end } }
         commands["/hshelp"](sys)
         local blob = table.concat(seen, "\n")
-        for _, cmd in ipairs({ "/hslogin", "/hslogout", "/hsnote", "/hsmute", "/hsunmute", "/hsmutelist", "/hsfollow", "/hsunfollow", "/hspin clear" }) do
+        for _, cmd in ipairs({ "/hslogin", "/hslogout", "/hsnote", "/hsmute", "/hsunmute", "/hsmutelist", "/hsnamed", "/hsfollow", "/hsunfollow", "/hspin clear" }) do
             check(blob:find(cmd, 1, true) ~= nil, "wiring: /hshelp lists " .. cmd)
         end
     end
