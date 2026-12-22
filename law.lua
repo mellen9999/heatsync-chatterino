@@ -1,5 +1,5 @@
 -- the emote law: the one answer to "which emote is this word". a port of the site's
--- shared/emote-law.ts (version 8), proven by its vectors (test/fixtures/emote-law.vectors.json,
+-- shared/emote-law.ts (version 9), proven by its vectors (test/fixtures/emote-law.vectors.json,
 -- run by test/vectors.lua). the prose is docs/emote-law.md on the site.
 --
 --   READ    what a word draws on a line          read_word / read_line
@@ -22,7 +22,7 @@
 -- case setting does not exist in chatterino, so this only ever narrows a fold, never widens it.
 local seasons = require("seasons")
 
-local M = { VERSION = 8 }
+local M = { VERSION = 9 }
 
 local BUCKET_EXACT, BUCKET_PREFIX, BUCKET_BOUNDARY, BUCKET_SUBSTRING, BUCKET_NONE = 0, 1, 2, 3, 4
 M.BUCKET_NONE = BUCKET_NONE
