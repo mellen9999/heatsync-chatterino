@@ -148,9 +148,9 @@ function M.register(get_login)
     flag_command("/hsredeems", "redeem rows", store.redeems_enabled, store.set_redeems,
         "a channel-point redeem (with what the viewer typed) shows as a row in kick rooms you merged and in a connected streamer's twitch tab")
     flag_command("/hsraids", "raid rows", store.raids_enabled, store.set_raids,
-        "a streamer raiding another channel shows as a row (a raid coming in is chatterino's own)")
+        "a streamer raiding another channel and a twitch shoutout show as a row (a twitch raid coming in is chatterino's own)")
     flag_command("/hshype", "hype train rows", store.hype_enabled, store.set_hype,
-        "a hype train starting or ending shows as a row")
+        "a hype train starting, ending, and where it stands shows as one row")
     flag_command("/hspolls", "poll rows", store.polls_enabled, store.set_polls,
         "a connected streamer's poll opening and closing shows as a row")
     flag_command("/hspredictions", "prediction rows", store.predictions_enabled, store.set_predictions,

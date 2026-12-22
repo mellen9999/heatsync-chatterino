@@ -1,5 +1,6 @@
 -- what happens in a streamer's room, as one brand-filled row in every tab the room lives in: a channel-point
--- redeem (with the words the viewer typed), a raid out or a kick raid in, a hype train, a poll, a prediction, a kick room's mode change (a plain line). the server fans
+-- redeem (with the words the viewer typed), a raid out or a kick raid in, a hype train (its start, where it stands, its
+-- end), a shoutout, a poll, a prediction, a kick room's mode change (a plain line). the server fans
 -- these out as stream:* frames on the room the plugin already joined (a twitch tab's own room, a merged
 -- kick/youtube source's room), so showing them costs no new subscription.
 --
@@ -95,6 +96,24 @@ local function hype_body(started)
     end
 end
 
+-- where the train stands: its level and a whole percent, or nothing to say (the start row already named the level)
+local function hype_standing_body(m, channel)
+    local pct = tonumber(m.percent)
+    if not pct or pct ~= pct or pct < 0 or pct > 100 then return nil end
+    pct = math.floor(pct)
+    local level = clean_count(m.level) or "1"
+    return channel .. " hype train level " .. level .. " · " .. pct .. "%", level .. "\1" .. pct
+end
+
+-- a twitch shoutout: `out` = the room sent its audience to <user>, `in` = <user> sent theirs here
+local function shoutout_body(m, channel)
+    local user = net.safe_text(m.user, USER_MAX)
+    if not user then return nil end
+    if m.dir == "out" then return channel .. " shoutout to " .. user, "out\1" .. user end
+    if m.dir == "in" then return channel .. " " .. user .. " shouted us out", "in\1" .. user end
+    return nil
+end
+
 -- a poll or prediction: the server wrote the row's words; capped again here, it is a frame off the wire.
 -- one id and phase is one row for good (a rejoin replays it), so these carry no minute
 local function note_body(m)
@@ -104,14 +123,17 @@ local function note_body(m)
     return text, (id or text) .. "\1" .. tostring(m.phase)
 end
 
--- type → { on = the store switch (none = always shown), fill (none = a plain system line), glyph, body, minute = the same words a minute later are a new event }
+-- type → { on = the store switch (none = always shown), fill (none = a plain system line), glyph, body, minute = the same words a minute later are a new event,
+-- train = "start" | "standing" | "end": this row is part of a room's one hype train line }
 local KINDS = {
     ["stream:redeem"] = { on = "redeems_enabled", fill = "teal", glyph = "🎁", body = redeem_body, minute = true },
     ["stream:raid"] = { on = "raids_enabled", fill = "purple", glyph = "⚔", body = raid_body, minute = true },
     ["stream:raid-in"] = { on = "raids_enabled", fill = "purple", glyph = "⚔", body = raid_in_body, minute = true },
     ["stream:room-mode"] = { body = room_mode_body, minute = true }, -- no fill, no switch: a plain system line
-    ["stream:hype-start"] = { on = "hype_enabled", fill = "olive", glyph = "🚂", body = hype_body(true), minute = true },
-    ["stream:hype-end"] = { on = "hype_enabled", fill = "olive", glyph = "🚂", body = hype_body(false), minute = true },
+    ["stream:hype-start"] = { on = "hype_enabled", fill = "olive", glyph = "🚂", body = hype_body(true), minute = true, train = "start" },
+    ["stream:hype-end"] = { on = "hype_enabled", fill = "olive", glyph = "🚂", body = hype_body(false), minute = true, train = "end" },
+    ["stream:hype-progress"] = { on = "hype_enabled", fill = "olive", glyph = "🚂", body = hype_standing_body, minute = true, train = "standing" },
+    ["stream:shoutout"] = { on = "raids_enabled", fill = "olive", glyph = "📣", body = shoutout_body, minute = true },
     ["stream:poll"] = { on = "polls_enabled", fill = "olive", glyph = "📊", body = note_body },
     ["stream:prediction"] = { on = "predictions_enabled", fill = "olive", glyph = "🔮", body = note_body },
 }
@@ -128,6 +150,10 @@ local function platform_of(m)
 end
 
 -- stream:* frame → true if it was one of ours (init stops dispatching), shown or not
+-- tab → the words a room's open hype train row was drawn with (so its standing finds it again)
+local trains = {}
+local TRAINS_MAX = 200
+
 function M.handle(msg)
     local kind = KINDS[msg.type]
     if not kind then return false end
@@ -149,7 +175,25 @@ function M.handle(msg)
                 pcall(function()
                     local ch = c2.Channel.by_name(cc)
                     if not (ch and ch:is_valid()) then return end
-                    if kind.fill then rows.add(ch, kind.fill, kind.glyph, label_color(kind.fill), line) else ch:add_system_message(line) end
+                    if not kind.fill then
+                        ch:add_system_message(line)
+                        return
+                    end
+                    local color = label_color(kind.fill)
+                    local key = cc .. "\1" .. platform .. "\1" .. channel
+                    if kind.train == "standing" and trains[key] and rows.reword(ch, trains[key], kind.fill, kind.glyph, color, line) then
+                        trains[key] = kind.glyph .. " " .. line
+                        return
+                    end
+                    rows.add(ch, kind.fill, kind.glyph, color, line)
+                    if kind.train == "end" then
+                        trains[key] = nil
+                    elseif kind.train then
+                        local n = 0
+                        for _ in pairs(trains) do n = n + 1 end
+                        if n >= TRAINS_MAX then trains = {} end
+                        trains[key] = kind.glyph .. " " .. line
+                    end
                 end)
             end
         end

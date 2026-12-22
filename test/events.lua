@@ -180,6 +180,67 @@ local function run(check, lane)
     lane.frame({ type = "stream:hype-start", platform = "twitch", channel = "SomeChannel", level = 7 })
     check(#rows_since(n) == 1, "events: /hshype on brings it back")
 
+    -- where the train stands re-words its one row in place (the client finds it in the tab by its words)
+    local function seen() -- what the tab holds: every drawn row's words, as chatterino's snapshot would give them
+        chan.msgs = {}
+        for i = 1, #chan.added do
+            local m = chan.added[i]
+            if type(m) == "table" and m.init then chan.msgs[#chan.msgs + 1] = { message_text = m.init.message_text } end
+        end
+    end
+    lane.frame({ type = "stream:hype-end", platform = "twitch", channel = "SomeChannel", level = 9 })
+    n = #chan.added
+    lane.frame({ type = "stream:hype-start", platform = "twitch", channel = "SomeChannel", level = 11 })
+    seen()
+    local nrep = #chan.replaced
+    lane.frame({ type = "stream:hype-progress", platform = "twitch", channel = "SomeChannel", level = 2, percent = 40 })
+    check(#chan.replaced == nrep + 1 and #rows_since(n) == 1, "events: a hype standing re-words the train's open row, it adds none")
+    local rep = chan.replaced[#chan.replaced]
+    check(rep and rep.new and text_of(rep.new.init):find("somechannel hype train level 2 · 40%", 1, true) ~= nil, "events: the standing reads <channel> hype train level N · P%")
+    check(rep and rep.new.init.highlight_color == brand.fills.olive, "events: the standing is an olive row")
+    chan.msgs[#chan.msgs] = { message_text = rep.new.init.message_text } -- the client now holds the re-worded row
+    n = #chan.added
+    lane.frame({ type = "stream:hype-progress", platform = "twitch", channel = "SomeChannel", level = 2, percent = 55.9 })
+    local nrep2 = #chan.replaced
+    check(nrep2 == nrep + 2 and #rows_since(n) == 0 and text_of(chan.replaced[nrep2].new.init):find("level 2 · 55%", 1, true) ~= nil, "events: the next standing re-words again, a whole percent")
+    lane.frame({ type = "stream:hype-progress", platform = "twitch", channel = "SomeChannel", level = 2, percent = 55 })
+    check(#chan.replaced == nrep2, "events: the same standing twice draws once")
+    for _, bad in ipairs({ { level = 2 }, { level = 2, percent = -1 }, { level = 2, percent = 101 }, { level = 2, percent = "x" } }) do
+        lane.frame({ type = "stream:hype-progress", platform = "twitch", channel = "SomeChannel", level = bad.level, percent = bad.percent })
+    end
+    check(#chan.replaced == nrep2 and #rows_since(n) == 0, "events: a standing with no usable percent draws nothing")
+    -- the row was never there to find (scrolled off): the standing is a row of its own, never an error
+    chan.msgs = {}
+    lane.frame({ type = "stream:hype-progress", platform = "twitch", channel = "SomeChannel", level = 3, percent = 10 })
+    check(#chan.replaced == nrep2 and #rows_since(n) == 1 and text_of(rows_since(n)[1]):find("level 3 · 10%", 1, true) ~= nil, "events: a train row that is gone gets a fresh row for the standing")
+    lane.frame({ type = "stream:hype-end", platform = "twitch", channel = "SomeChannel", level = 3 })
+    n = #chan.added
+    lane.frame({ type = "stream:hype-progress", platform = "twitch", channel = "SomeChannel", level = 1, percent = 5 })
+    check(#chan.replaced == nrep2 and #rows_since(n) == 1, "events: after the end the next standing is a fresh row, the ended train is not rewritten")
+    switch("/hshype", "off")
+    n = #chan.added
+    lane.frame({ type = "stream:hype-progress", platform = "twitch", channel = "SomeChannel", level = 4, percent = 20 })
+    check(#rows_since(n) == 0 and #chan.replaced == nrep2, "events: /hshype off silences the standing too")
+    switch("/hshype", "on")
+
+    -- shoutouts ride the raids switch
+    n = #chan.added
+    lane.frame({ type = "stream:shoutout", platform = "twitch", channel = "SomeChannel", dir = "out", user = "BigFriend", viewers = 80 })
+    lane.frame({ type = "stream:shoutout", platform = "twitch", channel = "SomeChannel", dir = "in", user = "OtherFriend", viewers = 12 })
+    got = rows_since(n)
+    check(#got == 2 and text_of(got[1]):find("somechannel shoutout to BigFriend", 1, true) ~= nil and text_of(got[2]):find("somechannel OtherFriend shouted us out", 1, true) ~= nil, "events: a shoutout reads shoutout to <name> / <name> shouted us out")
+    check(got[1] and got[1].highlight_color == brand.fills.olive, "events: a shoutout is an olive row")
+    n = #chan.added
+    lane.frame({ type = "stream:shoutout", platform = "twitch", channel = "SomeChannel", dir = "out", user = "BigFriend", viewers = 80 })
+    lane.frame({ type = "stream:shoutout", platform = "twitch", channel = "SomeChannel", dir = "sideways", user = "x" })
+    lane.frame({ type = "stream:shoutout", platform = "twitch", channel = "SomeChannel", dir = "out" })
+    lane.frame({ type = "stream:shoutout", platform = "twitch", channel = "SomeChannel", dir = "out", user = 5 })
+    check(#rows_since(n) == 0, "events: a repeat shoutout, a bad direction or a nameless one draws nothing")
+    switch("/hsraids", "off")
+    lane.frame({ type = "stream:shoutout", platform = "twitch", channel = "SomeChannel", dir = "out", user = "Quiet" })
+    check(#rows_since(n) == 0, "events: /hsraids off silences shoutouts")
+    switch("/hsraids", "on")
+
     n = #chan.added
     lane.frame({ type = "stream:poll", platform = "twitch", channel = "SomeChannel", phase = "begin", id = "poll-1", message = "poll: best snack? — chips / fruit" })
     lane.frame({ type = "stream:poll", platform = "twitch", channel = "SomeChannel", phase = "begin", id = "poll-1", message = "poll: best snack? — chips / fruit" })
