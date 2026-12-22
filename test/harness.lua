@@ -6908,7 +6908,7 @@ do
         local v = { words = {}, answers = {}, sample = {} }
         local block = raw:match('"words": {(.-\n)  },')
         for id, line in block:gmatch('"([%w%.]+)": "([^\n]-)",?\n') do v.words[id] = line end
-        v.sample.name, v.sample.slot = raw:match('"sample": {"name": "(.-)", "slot": (%d+)}')
+        v.sample.name = raw:match('"sample": {"name": "(.-)"')
         for op, st, says in raw:gmatch('{"op":"(%w+)","status":(%d+),"says":"([%w%.]+)"}') do
             v.answers[#v.answers + 1] = { op = op, status = tonumber(st), says = says }
         end
@@ -6922,8 +6922,8 @@ do
         local bad = 0
         for _, a in ipairs(v.answers) do
             nvec = nvec + 1
-            local want = string.gsub(string.gsub(v.words[a.says], "{name}", v.sample.name), "{slot}", v.sample.slot)
-            if notice.say(a.op, a.status, v.sample.name, v.sample.slot) ~= want then
+            local want = string.gsub(v.words[a.says], "{name}", v.sample.name)
+            if notice.say(a.op, a.status, v.sample.name) ~= want then
                 bad = bad + 1
                 print("  notice vector fails: " .. a.op .. " " .. a.status)
             end

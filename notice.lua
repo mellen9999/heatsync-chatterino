@@ -6,15 +6,15 @@
 local M = {}
 
 M.words = {
-    ["add.ok"] = "added {name} to slot {slot}",
+    ["add.ok"] = "saved {name}",
     ["add.login"] = "log in to add emotes",
     ["add.dupe"] = "already have an emote named {name}",
-    ["add.full"] = "emote slots full — remove some first",
+    ["add.full"] = "your list is full. remove some first",
     ["add.busy"] = "moderation busy, try again",
     ["add.failed"] = "couldn't add {name}",
     ["remove.ok"] = "removed {name}",
     ["remove.failed"] = "remove failed: {name}",
-    ["manage.login"] = "log in to manage inventory",
+    ["manage.login"] = "sign in to keep your emotes everywhere",
     ["rename.ok"] = "renamed to {name}",
     ["rename.failed"] = "rename failed — try again",
     ["swap.ok"] = "{name} swapped to your pick",
@@ -81,14 +81,13 @@ M.answers = {
 
 -- the line for an answer. an answer the table does not list is the op's failed line;
 -- a name is the emote's name as typed. nil only for an op this table has no failed line for.
-function M.say(op, status, name, slot)
+function M.say(op, status, name)
     local by = M.answers[op]
     if not by then return nil end
     local id = by[status or 0] or (M.words[op .. ".failed"] and (op .. ".failed")) or nil
     if not id then return nil end
     local line = M.words[id]
     line = string.gsub(line, "{name}", function() return tostring(name or "") end)
-    line = string.gsub(line, "{slot}", function() return tostring(slot or "") end)
     return line
 end
 

@@ -17,7 +17,7 @@ local function emote_of(rec, name)
     local e = emotes[rec]
     if e and e.name == name then return e end
     local id = rec.hash and (rec.hash .. ":" .. name) or name
-    e = { key = "hs:" .. id, name = name, provider = "hs", id = id, zeroWidth = rec.zw == true, hash = rec.hash, rec = rec }
+    e = { key = "hs:" .. id, name = name, provider = "hs", id = id, zeroWidth = rec.zw == true, hash = rec.hash, real = rec.real, rec = rec }
     emotes[rec] = e
     return e
 end
