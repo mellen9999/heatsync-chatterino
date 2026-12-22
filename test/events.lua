@@ -112,6 +112,53 @@ local function run(check, lane)
     got = rows_since(n)
     check(#got == 1 and text_of(got[1]):find("raided Tiny", 1, true) and not text_of(got[1]):find("with", 1, true), "events: a raid with no usable viewer count just says who")
 
+    -- a kick channel landing on the room: a raid row like a raid out, held by the same /hsraids switch (the
+    -- terminal words it "<from> raided in with <n> viewers")
+    n = #chan.added
+    lane.frame({ type = "stream:raid-in", platform = "kick", channel = "evroom", from = "Big_Raider", viewers = 346 })
+    got = rows_since(n)
+    check(#got == 1 and text_of(got[1]):find("Big_Raider raided in with 346 viewers", 1, true) ~= nil, "events: a kick raid in reads <from> raided in with <n> viewers")
+    check(got[1] and got[1].highlight_color == brand.fills.purple and text_of(got[1]):find("[K]", 1, true) ~= nil, "events: a raid in is a purple row, tagged [K]")
+    n = #chan.added
+    lane.frame({ type = "stream:raid-in", platform = "kick", channel = "evroom", from = "Big_Raider", viewers = 346 })
+    lane.frame({ type = "stream:raid-in", platform = "kick", channel = "evroom", viewers = 3 })
+    lane.frame({ type = "stream:raid-in", platform = "kick", channel = "evroom", from = 5, viewers = 3 })
+    lane.frame({ type = "stream:raid-in", platform = "twitch", channel = "SomeChannel", from = "x", viewers = 3 })
+    lane.frame({ type = "stream:raid-in", platform = "kick", channel = "notmerged", from = "x", viewers = 3 })
+    check(#rows_since(n) == 0, "events: a repeat, a raid in with no name, a twitch one (its own irc has it) or an unmerged room draws nothing")
+    n = #chan.added
+    lane.frame({ type = "stream:raid-in", platform = "kick", channel = "evroom", from = "Tiny", viewers = "x" })
+    got = rows_since(n)
+    check(#got == 1 and text_of(got[1]):find("Tiny raided in", 1, true) and not text_of(got[1]):find("with", 1, true), "events: a raid in with no usable count just says who")
+    switch("/hsraids", "off")
+    n = #chan.added
+    lane.frame({ type = "stream:raid-in", platform = "kick", channel = "evroom", from = "Other", viewers = 9 })
+    check(#rows_since(n) == 0, "events: /hsraids off silences raids in")
+    switch("/hsraids", "on")
+
+    -- kick's room modes (twitch's come as chatterino's own roomstate lines): the modes that moved, one plain
+    -- system line each in the terminal's words, tagged [K]
+    n = #chan.added
+    lane.frame({ type = "stream:room-mode", platform = "kick", channel = "evroom", slow = 30, followers = 10, emote = true, subs = false })
+    local lines = {}
+    for i = n + 1, #chan.added do lines[#lines + 1] = chan.added[i] end
+    check(#lines == 4 and lines[1] == "[K] slow mode 30s" and lines[2] == "[K] followers-only 10m" and lines[3] == "[K] emote-only on" and lines[4] == "[K] sub-only off",
+        "events: each kick mode that moved is its own plain system line")
+    n = #chan.added
+    lane.frame({ type = "stream:room-mode", platform = "kick", channel = "evroom", slow = 0, followers = -1 })
+    lane.frame({ type = "stream:room-mode", platform = "kick", channel = "evroom", followers = 0 })
+    check(chan.added[n + 1] == "[K] slow mode off" and chan.added[n + 2] == "[K] followers-only off" and chan.added[n + 3] == "[K] followers-only on",
+        "events: slow 0 and followers -1 read as off, followers 0 as on")
+    n = #chan.added
+    lane.frame({ type = "stream:room-mode", platform = "kick", channel = "evroom", slow = 30, followers = 10, emote = true, subs = false })
+    check(#chan.added == n, "events: the same change seen twice in a minute (a webhook retry) draws once")
+    n = #chan.added
+    lane.frame({ type = "stream:room-mode", platform = "kick", channel = "evroom" })
+    lane.frame({ type = "stream:room-mode", platform = "kick", channel = "evroom", slow = "x", emote = "yes" })
+    lane.frame({ type = "stream:room-mode", platform = "twitch", channel = "SomeChannel", slow = 5 })
+    lane.frame({ type = "stream:room-mode", platform = "kick", channel = "notmerged", slow = 5 })
+    check(#chan.added == n, "events: no mode, a mode of the wrong type, a twitch frame or an unmerged room draws nothing")
+
     n = #chan.added
     lane.frame({ type = "stream:hype-start", platform = "twitch", channel = "SomeChannel", level = 3 })
     lane.frame({ type = "stream:hype-end", platform = "twitch", channel = "SomeChannel", level = 5 })

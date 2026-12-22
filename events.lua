@@ -1,5 +1,5 @@
 -- what happens in a streamer's room, as one brand-filled row in every tab the room lives in: a channel-point
--- redeem (with the words the viewer typed), a raid out, a hype train, a poll, a prediction. the server fans
+-- redeem (with the words the viewer typed), a raid out or a kick raid in, a hype train, a poll, a prediction, a kick room's mode change (a plain line). the server fans
 -- these out as stream:* frames on the room the plugin already joined (a twitch tab's own room, a merged
 -- kick/youtube source's room), so showing them costs no new subscription.
 --
@@ -51,6 +51,43 @@ local function raid_body(m, channel)
     return channel .. " raided " .. target .. (viewers and (" with " .. viewers .. " viewers") or ""), target .. "\1" .. tostring(viewers)
 end
 
+-- a kick channel landing on the room (twitch's own irc has its raids in): the terminal's words
+local function raid_in_body(m, channel)
+    if m.platform ~= "kick" then return nil end
+    local from = net.safe_text(m.from, USER_MAX)
+    if not from then return nil end
+    local viewers = clean_count(m.viewers)
+    return from .. " raided in" .. (viewers and (" with " .. viewers .. " viewers") or ""), from .. "\1" .. tostring(viewers)
+end
+
+-- kick's room modes that moved, one line each in the terminal's words (nil = nothing moved). twitch's own
+-- roomstate lines are chatterino's. a mode of the wrong type is left out, numbers are bounded
+local function span(secs)
+    if secs >= 86400 and secs % 86400 == 0 then return (secs // 86400) .. "d" end
+    if secs >= 3600 and secs % 3600 == 0 then return (secs // 3600) .. "h" end
+    if secs >= 60 and secs % 60 == 0 then return (secs // 60) .. "m" end
+    return secs .. "s"
+end
+
+local function room_mode_body(m)
+    if m.platform ~= "kick" then return nil end
+    local lines = {}
+    local slow = type(m.slow) == "number" and math.tointeger(math.floor(m.slow)) or nil
+    if slow then
+        slow = math.max(0, math.min(86400, slow))
+        lines[#lines + 1] = slow == 0 and "slow mode off" or ("slow mode " .. span(slow))
+    end
+    local fol = type(m.followers) == "number" and math.tointeger(math.floor(m.followers)) or nil
+    if fol then
+        fol = math.max(-1, math.min(129600, fol))
+        lines[#lines + 1] = fol < 0 and "followers-only off" or (fol == 0 and "followers-only on" or ("followers-only " .. span(fol * 60)))
+    end
+    if type(m.emote) == "boolean" then lines[#lines + 1] = "emote-only " .. (m.emote and "on" or "off") end
+    if type(m.subs) == "boolean" then lines[#lines + 1] = "sub-only " .. (m.subs and "on" or "off") end
+    if #lines == 0 then return nil end
+    return lines, table.concat(lines, "\1")
+end
+
 local function hype_body(started)
     return function(m, channel)
         local level = clean_count(m.level) or "1"
@@ -67,10 +104,12 @@ local function note_body(m)
     return text, (id or text) .. "\1" .. tostring(m.phase)
 end
 
--- type → { on = the store switch, fill, glyph, body, minute = the same words a minute later are a new event }
+-- type → { on = the store switch (none = always shown), fill (none = a plain system line), glyph, body, minute = the same words a minute later are a new event }
 local KINDS = {
     ["stream:redeem"] = { on = "redeems_enabled", fill = "teal", glyph = "🎁", body = redeem_body, minute = true },
     ["stream:raid"] = { on = "raids_enabled", fill = "purple", glyph = "⚔", body = raid_body, minute = true },
+    ["stream:raid-in"] = { on = "raids_enabled", fill = "purple", glyph = "⚔", body = raid_in_body, minute = true },
+    ["stream:room-mode"] = { body = room_mode_body, minute = true }, -- no fill, no switch: a plain system line
     ["stream:hype-start"] = { on = "hype_enabled", fill = "olive", glyph = "🚂", body = hype_body(true), minute = true },
     ["stream:hype-end"] = { on = "hype_enabled", fill = "olive", glyph = "🚂", body = hype_body(false), minute = true },
     ["stream:poll"] = { on = "polls_enabled", fill = "olive", glyph = "📊", body = note_body },
@@ -93,7 +132,7 @@ function M.handle(msg)
     local kind = KINDS[msg.type]
     if not kind then return false end
     pcall(function()
-        if not store[kind.on]() then return end
+        if kind.on and not store[kind.on]() then return end
         local platform = platform_of(msg)
         local channel = type(msg.channel) == "string" and #msg.channel <= USER_MAX and string.lower(msg.channel) or nil
         if not platform or not channel then return end
@@ -104,12 +143,15 @@ function M.handle(msg)
         -- the minute keeps a viewer who redeems the same thing again later from being swallowed
         local when = kind.minute and tostring(math.floor(net.now() / 60)) or ""
         if not first_time(msg.type .. "\1" .. platform .. "\1" .. channel .. "\1" .. sig .. "\1" .. when) then return end
-        local line = (TAG[platform] or "") .. body
-        for _, cc in ipairs(tabs) do
-            pcall(function()
-                local ch = c2.Channel.by_name(cc)
-                if ch and ch:is_valid() then rows.add(ch, kind.fill, kind.glyph, label_color(kind.fill), line) end
-            end)
+        for _, text in ipairs(type(body) == "table" and body or { body }) do
+            local line = (TAG[platform] or "") .. text
+            for _, cc in ipairs(tabs) do
+                pcall(function()
+                    local ch = c2.Channel.by_name(cc)
+                    if not (ch and ch:is_valid()) then return end
+                    if kind.fill then rows.add(ch, kind.fill, kind.glyph, label_color(kind.fill), line) else ch:add_system_message(line) end
+                end)
+            end
         end
     end)
     return true
