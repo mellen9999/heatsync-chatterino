@@ -44,7 +44,7 @@ local function run(check, plugin, host_os)
         for sha, file in m:gmatch("(%x+)  ([%w%.%-]+)\n") do pinned[file] = sha end
         local n = 0
         for _ in pairs(pinned) do n = n + 1 end
-        check(n == 7, "vectors: the manifest pins all seven files (" .. n .. ")")
+        check(n == 8, "vectors: the manifest pins all eight files (" .. n .. ")")
         local site_dir
         for _, d in pairs({ host_os.getenv("HS_SITE_DIR"), plugin .. "/../../../heatsync", plugin .. "/../../heatsync", plugin .. "/../heatsync" }) do
             if d and io.open(d .. "/shared/emote-law.vectors.json", "r") then site_dir = d; break end
@@ -390,6 +390,24 @@ local function run(check, plugin, host_os)
         end
     end
 
+    -- ===== kick refusal: what kick's answer to a refused line means (kickrefusal.lua, used by /hskick's own-login send) =====
+    do
+        local file = load("kick-refusal")
+        known(file, { "unproven", "unproven_note", "about", "cases" }, "kick-refusal")
+        local refusal = require("kickrefusal")
+        local bad = 0
+        for _, c in ipairs(file.cases) do
+            known(c, { "raw", "status", "reason", "note" }, "kick-refusal case")
+            -- `reason` is what the words say; the status (a 401, 429 or 5xx) answering first is kickrefusal.words's job
+            local got = refusal.reason(c.raw)
+            if got ~= nul(c.reason) then
+                bad = bad + 1
+                print("  kick-refusal vector fails: " .. tostring(c.note) .. " (" .. tostring(got) .. " for " .. tostring(c.reason) .. ")")
+            end
+        end
+        check(bad == 0 and #file.cases >= 70, "kick-refusal vectors: " .. #file.cases .. " cases hold")
+    end
+
     -- every n/a is said out loud, grouped by reason
     local counts, order = {}, {}
     for _, n in ipairs(NA) do
@@ -406,6 +424,11 @@ end
 -- standalone: lua5.4 test/vectors.lua
 if arg and arg[0] and arg[0]:match("vectors%.lua$") then
     package.path = PLUGIN .. "/?.lua;" .. package.path
+    -- kickrefusal.lua reads kick's answer with chatterino's json: read-only here, from the vendored decoder
+    package.preload["chatterino.json"] = function()
+        local j = dofile(PLUGIN .. "/test/json.lua")
+        return { parse = j.decode, stringify = function() error("not used by the vectors", 0) end }
+    end
     local failures = 0
     run(function(cond, label)
         if cond then print("PASS " .. label) else failures = failures + 1; print("FAIL " .. label) end

@@ -8,7 +8,7 @@ set -euo pipefail
 site="${1:-${HS_SITE_DIR:-$HOME/projects/heatsync}}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dst="$root/test/fixtures"
-names="emote-law emote-mark emote-mods emote-notice emote-ticket kick-leg mention-match"
+names="emote-law emote-mark emote-mods emote-notice emote-ticket kick-leg kick-refusal mention-match"
 for n in $names; do
   for ext in json history; do
     src="$site/shared/$n.vectors.$ext"

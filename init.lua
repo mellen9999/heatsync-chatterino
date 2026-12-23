@@ -273,6 +273,7 @@ commands.register(current_login_safe)
 if caps.account then
     account_sync.on_mutes_changed = function() pcall(render.backpass_all) end
     account.load()
+    require("kickdevice").load() -- a kick login kept on this device (no heatsync account), if there is one
 end
 menu.register() -- no-op unless caps.menus (context menus, chatterino #6961)
 senders.own_map_fn = function() return inventory.map end

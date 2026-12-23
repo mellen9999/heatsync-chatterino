@@ -35,13 +35,25 @@ the plugin asks your chatterino build what it can do and degrades one feature at
 - a line from someone sending with no heatsync account draws the emotes they picked, and they wear the flame
 - the emotes someone saved on their own device (no heatsync account) draw the same way, through the ticket on their line. the plugin cannot send a pick for you: chatterino's box is not visible to it, so a saved word you type in chatterino is plain text from the plugin. send from the site, the extension, the desktop app or the terminal and the picture goes with the line
 - `/hsnamed` — the lines that said your name while you were away, on twitch, kick and youtube: newest first, click one for its log. needs a login with the account scope; opening it clears the count on the site, the extension and the apps too
+- `/hskick <text>` — one line to a kick chat merged into this tab. no heatsync account needed: `/hskicklogin` once, below
 - `/hslogin` — log in (below)
 
 `/hshelp` lists every command and toggle. a toggle on its own (like `/hsimages`) says what it does and whether it's on.
 
-## log in (optional)
+## send to kick with no heatsync account
 
-everything works without a heatsync account, and chatting is chatterino's own twitch login as always: the plugin never sees the lines you type in chatterino's box. your notes (`/hsnote`), mutes (`/hsmute`) and follows (`/hsfollow`) are kept on this device. logging in moves them to your heatsync account, so they follow you to the site, the extension, the desktop app and the terminal. it also adds emote blocks that sync, pinning a message in a channel you moderate (heatsync has to know who you are to check that), and `/hskick <text>` and `/hsyt <text>`: one line to the kick or youtube chat merged into this tab, posted as your own linked account (tick `chat` when you approve the login, and link the account on heatsync.org). chatterino's plugin api can't see what you type in its box, so a line for kick or youtube is a command, and only that one line you type after it is sent.
+chatterino can't see what you type in its box, so a line for kick is a command, and only that one line is sent. you need a kick login, kept on this device. heatsync makes no account and keeps nothing.
+
+1. type `/hskicklogin` — it prints a code and a link
+2. open the link, type the code there, sign in with kick when the page asks (kick names heatsync as the app asking: that is this plugin)
+3. back in chatterino it says who signed in. if it's you, type `/hskicklogin yes`. if not, `/hskicklogin no` ends that login at kick and keeps nothing
+4. `/hskick <text>` posts one line, as you, to the kick chat merged into this tab (`/hsmulti kick:<slug>` first). two kick chats in one tab: `/hskick <slug> <text>`
+
+`/hskicklogout` ends the login at kick and forgets it here. the login renews itself; if kick turns it down for good, it says so and you run `/hskicklogin` again. a line kick won't take says why when kick said (banned, followers-only, subscribers-only, slow mode, too fast), in the words the terminal uses.
+
+## log in to heatsync (optional)
+
+everything works without a heatsync account, and chatting is chatterino's own twitch login as always: the plugin never sees the lines you type in chatterino's box. your notes (`/hsnote`), mutes (`/hsmute`) and follows (`/hsfollow`) are kept on this device. logging in moves them to your heatsync account, so they follow you to the site, the extension, the desktop app and the terminal. it also adds emote blocks that sync, pinning a message in a channel you moderate (heatsync has to know who you are to check that), and `/hsyt <text>` for youtube, plus `/hskick <text>` posted as the kick account you linked on heatsync.org (tick `chat` when you approve the login). with a heatsync login that has `chat`, `/hskick` goes through it; with none, it uses the kick login above.
 
 1. type `/hslogin` — it prints a code and a link
 2. open the link, sign in, enter the code, approve
@@ -52,7 +64,8 @@ everything works without a heatsync account, and chatting is chatterino's own tw
 ## privacy
 
 - logged out, the plugin is anonymous. to sync your emotes it sends your twitch login; with `archive` on (the default, `/hsarchive off` to stop) it sends the name of the public channel you're watching. never message text, whispers or dms
-- `/hskick` and `/hsyt` send the one line you type after them, and only then, through your login to heatsync.org, which posts it to kick or youtube as you; the plugin never sends anything else you type;
+- `/hskick` with a kick login (`/hskicklogin`) sends the one line you type after it straight to kick's own chat api. heatsync is not told the line, and no emote ticket goes with it. the kick login is kept as plain text in the plugin's data folder (`kicklogin.txt`), like any chat client's token, and goes only to kick, to send and to end it. to renew it, its refresh token goes to heatsync.org, which swaps it for a new one and stores nothing
+- `/hskick` and `/hsyt` with a heatsync login send the one line you type after them through heatsync.org, which posts it to kick or youtube as your linked account. the plugin never sends anything else you type
 - `/hsfollow` sends the name you typed to heatsync's public lookup (no token); notes, mutes and follows are otherwise files in the plugin's data folder and go nowhere until you log in
 - a line from someone sending with no heatsync account ends in an invisible ticket; the plugin asks heatsync.org for that ticket's emotes, and the ticket's id is all it sends
 - opt-in features (inline images, link previews, community mutes) send only what they need, and only once you turn them on. no telemetry

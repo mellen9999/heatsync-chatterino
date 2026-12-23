@@ -9,9 +9,14 @@
 -- nothing here touches the websocket. start/poll carry no token (there is none
 -- yet); the approved response is the only time a token is received, and it goes
 -- straight into account.install.
+--
+-- the same machine pairs a kick login too (/hskicklogin, no heatsync account): the start asks for a `grant`
+-- pair, the person types the code on heatsync.org/cli signed out and signs in with kick, and the poll's one
+-- answer is kick's own login, which goes straight into kickdevice.hold and waits for "is that you?".
 local net = require("net")
 local caps = require("caps")
 local account = require("account")
+local kickdevice = require("kickdevice")
 local u = require("cmdutil")
 
 local M = {}
@@ -40,12 +45,34 @@ local function safe_uri(uri)
 end
 
 function M.pending() return cur ~= nil end
-function M.cancel() gen = gen + 1; cur = nil end
+-- stop the attempt; `kind` ("kick" or "heatsync") only stops that kind's attempt, so /hslogout leaves a kick login's code alone
+function M.cancel(kind)
+    if kind and not (cur and cur.kind == kind) then return end
+    gen = gen + 1
+    cur = nil
+end
+
+local function again(a) return a.kind == "kick" and "/hskicklogin" or "/hslogin" end
 
 local function show_code(ctx, a)
+    if a.kind == "kick" then
+        u.sysmsg(ctx, "log in to kick: open the link, type the code " .. a.user_code ..
+            " there, sign in with kick when the page asks · a kick login, not a heatsync account")
+        u.linkmsg(ctx, "open " .. string.gsub(a.uri, "^https://", ""), a.uri)
+        return
+    end
     u.sysmsg(ctx, "log in: open the link, sign in, enter the code " .. a.user_code ..
         " and tick 'account' (chat and mod are optional), then approve")
     u.linkmsg(ctx, "open " .. string.gsub(a.uri, "^https://", ""), a.uri)
+end
+
+-- kick's own login came back: held until the person says it is theirs (a code seen on a stream could have been
+-- typed by someone else first), never written to disk before then
+local function finish_kick(ctx, data)
+    if not kickdevice.hold(data.grant) then
+        return u.sysmsg(ctx, "heatsync sent something unexpected: try /hskicklogin again")
+    end
+    u.sysmsg(ctx, "signed in as " .. kickdevice.waiting_name() .. " on kick — is that you? /hskicklogin yes · /hskicklogin no")
 end
 
 local function finish_login(ctx, data)
@@ -75,7 +102,7 @@ local function poll(ctx, my)
     local a = cur
     if net.now() >= a.deadline then
         M.cancel()
-        u.sysmsg(ctx, "login code expired: /hslogin for a new one")
+        u.sysmsg(ctx, a.kind == "kick" and "that code expired — run /hskicklogin again" or "login code expired: /hslogin for a new one")
         return
     end
     net.post_json(net.ORIGIN .. "/api/cli/pair/poll", { device_code = a.device_code }, 10000,
@@ -86,46 +113,53 @@ local function poll(ctx, my)
             local st = type(body) == "table" and body.status or nil
             if status == 410 or st == "expired" then
                 M.cancel()
-                return u.sysmsg(ctx, "login code expired: /hslogin for a new one")
+                return u.sysmsg(ctx, a.kind == "kick" and "that code expired — run /hskicklogin again" or "login code expired: /hslogin for a new one")
             end
             if st == "denied" then
                 M.cancel()
-                return u.sysmsg(ctx, "login was denied on the site: /hslogin to try again")
+                return u.sysmsg(ctx, "login was denied on the site: " .. again(a) .. " to try again")
             end
             if status == 429 or code == "slow_down" then
                 a.interval = math.min(INTERVAL_MAX, a.interval + SLOW_STEP)
                 a.fails = 0
-            elseif type(data) == "table" and st == "approved" then
+            elseif type(data) == "table" and st == "approved" and a.kind ~= "kick" then
                 M.cancel() -- a token is handed out once: stop polling before using it
                 return finish_login(ctx, data)
+            elseif type(data) == "table" and st == "grant" and a.kind == "kick" then
+                M.cancel() -- kick's login is handed out once too
+                return finish_kick(ctx, data)
             elseif type(data) == "table" and st == "pending" then
                 a.fails = 0
             else
                 a.fails = a.fails + 1
                 if a.fails >= MAX_FAILS then
                     M.cancel()
-                    return u.sysmsg(ctx, "couldn't reach heatsync to finish logging in: /hslogin to try again")
+                    return u.sysmsg(ctx, "couldn't reach heatsync to finish logging in: " .. again(a) .. " to try again")
                 end
             end
             pcall(c2.later, function() poll(ctx, my) end, a.interval * 1000)
         end)
 end
 
-function M.start(ctx)
+-- `kind` nil = a heatsync login, "kick" = a kick login with no heatsync account
+function M.start(ctx, kind)
+    local kick = kind == "kick"
     if not caps.account then
-        return u.sysmsg(ctx, "this chatterino build can't log in to heatsync")
+        return u.sysmsg(ctx, kick and "this chatterino build can't log in to kick" or "this chatterino build can't log in to heatsync")
     end
-    if account.logged_in() then
+    if not kick and account.logged_in() then
         return u.sysmsg(ctx, "already logged in as " .. (account.name() or "your account") ..
             " · /hslogout first to switch")
     end
-    if cur and net.now() < cur.deadline then
+    if cur and cur.kind == (kick and "kick" or "heatsync") and net.now() < cur.deadline then
         show_code(ctx, cur)
         return
     end
     M.cancel()
     local my = gen
-    net.post_json(net.ORIGIN .. "/api/cli/pair/start", { label = "chatterino" }, 10000,
+    local body = { label = "chatterino" }
+    if kick then body.grant = "kick" end
+    net.post_json(net.ORIGIN .. "/api/cli/pair/start", body, 10000,
         function(data, err, status)
             if my ~= gen then return end
             if type(data) ~= "table" or type(data.device_code) ~= "string" or data.device_code == ""
@@ -133,11 +167,12 @@ function M.start(ctx)
                 or type(data.user_code) ~= "string" or not string.match(data.user_code, "^[%w%-]+$")
                 or #data.user_code > 24 then
                 if status == 429 then
-                    return u.sysmsg(ctx, "heatsync says slow down: try /hslogin again in a minute")
+                    return u.sysmsg(ctx, "heatsync says slow down: try " .. (kick and "/hskicklogin" or "/hslogin") .. " again in a minute")
                 end
-                return u.sysmsg(ctx, "couldn't start logging in: check your connection and try /hslogin again")
+                return u.sysmsg(ctx, "couldn't start logging in: check your connection and try " .. (kick and "/hskicklogin" or "/hslogin") .. " again")
             end
             cur = {
+                kind = kick and "kick" or "heatsync",
                 device_code = data.device_code,
                 user_code = data.user_code,
                 uri = safe_uri(data.verification_uri),
@@ -146,6 +181,10 @@ function M.start(ctx)
                 fails = 0,
             }
             show_code(ctx, cur)
+            if kick then
+                -- the platform names heatsync as the app that asks: said up front, or it reads as a heatsync login
+                u.sysmsg(ctx, "kick will name heatsync as the app that is asking: that is this plugin. the login stays on this device and heatsync makes no account")
+            end
             u.sysmsg(ctx, "waiting for you to approve… (the code lasts " ..
                 tostring(math.floor((cur.deadline - net.now()) / 60 + 0.5)) .. " min)")
             pcall(c2.later, function() poll(ctx, my) end, cur.interval * 1000)

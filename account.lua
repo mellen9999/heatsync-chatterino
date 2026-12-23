@@ -114,11 +114,12 @@ function M.fire_login() fire(listeners.login) end
 -- drop the session: memory, file, secrets; tell the user once
 local function drop(reason)
     if not st then return end
+    local tok = st.token
     st = nil
     rotating = false
     cap_told = false
     next_rotate_s = 0 -- a new session starts with a clean renew throttle
-    net.clear_secrets()
+    net.drop_secret(tok) -- only this login's: a kick login's tokens stay scrubbed from the log
     wipe_file()
     fire(listeners.logout)
     if reason then notify(reason) end

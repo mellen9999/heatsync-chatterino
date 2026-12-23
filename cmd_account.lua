@@ -46,7 +46,7 @@ end
 
 -- ----- login / logout -----
 local function logout(ctx)
-    pairing.cancel()
+    pairing.cancel("heatsync") -- a kick login's code (/hskicklogin) is its own
     if not account.logged_in() then
         return u.sysmsg(ctx, "you're not logged in · /hslogin to log in")
     end

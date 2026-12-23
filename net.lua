@@ -13,6 +13,7 @@ function M.add_secret(s)
     if type(s) == "string" and #s >= 8 then secrets[s] = true end
 end
 function M.clear_secrets() secrets = {} end
+function M.drop_secret(s) if type(s) == "string" then secrets[s] = nil end end
 function M.redact(s)
     s = tostring(s)
     s = string.gsub(s, "hscli_[%w%-_%.]+", "[REDACTED]")
@@ -319,17 +320,22 @@ end
 -- Never throws; the callback always fires exactly once. `payload` (a string)
 -- makes it a JSON POST body; nil is a plain GET.
 local BEARER_PREFIX = "https://heatsync.org/api/cli/"
+-- the one other place a token may go: a kick login (kick_request) only ever rides to kick's own chat api
+local KICK_PREFIX = "https://api.kick.com/public/v1/"
 
 -- opts (all optional): payload (string body), timeout, bearer (the login token),
--- empty_ok (an empty 2xx body is {} instead of "unparseable"). the bearer token
--- is attached ONLY to https://heatsync.org/api/cli/* — any other url is refused
--- before a request is built, so it can't reach another host or path by mistake.
+-- empty_ok (an empty 2xx body is {} instead of "unparseable"), content_type (default json),
+-- prefix (where a bearer may go; default heatsync's /api/cli), raw (the callback also gets the status of an
+-- unparseable 2xx and, as a 5th argument, the response text: kick's refusals are plain text sometimes).
+-- the bearer token is attached ONLY to its prefix — any other url is refused before a request is built,
+-- so it can't reach another host or path by mistake.
 local function request_core(method, url, opts, cb)
     local ok, err = pcall(function()
         if opts.bearer ~= nil then
-            if string.sub(url, 1, #BEARER_PREFIX) ~= BEARER_PREFIX or string.find(url, "%c")
+            local prefix = opts.prefix or BEARER_PREFIX
+            if string.sub(url, 1, #prefix) ~= prefix or string.find(url, "%c")
                 or string.find(url, "..", 1, true) then
-                error("refused: token only goes to heatsync.org/api/cli", 0)
+                error("refused: a token only goes to its own service", 0)
             end
         end
         if method == nil then error("unsupported method", 0) end
@@ -338,15 +344,15 @@ local function request_core(method, url, opts, cb)
         req:set_header("Accept", "application/json")
         if opts.bearer ~= nil then req:set_header("Authorization", "Bearer " .. opts.bearer) end
         if opts.payload then
-            req:set_header("Content-Type", "application/json")
+            req:set_header("Content-Type", opts.content_type or "application/json")
             req:set_payload(opts.payload)
         end
         -- the callback runs LATER (async), outside the setup pcall below, so it
         -- must be guarded here or a bug in any handler — indexing a wrong-shaped
         -- field, a bad element table — escapes into chatterino's native dispatch.
         -- this is the single choke that makes every get_json consumer crash-safe.
-        local function safe_cb(a, b, c, d)
-            local ok, err = pcall(cb, a, b, c, d)
+        local function safe_cb(a, b, c, d, e)
+            local ok, err = pcall(cb, a, b, c, d, e)
             if not ok then M.log_warn("get_json callback failed: " .. tostring(err)) end
         end
         req:on_error(function(res)
@@ -356,9 +362,9 @@ local function request_core(method, url, opts, cb)
             pcall(function() status = res:status() end)
             -- a non-ok status still ships a JSON error body (rate-limit/busy
             -- payloads carry retry hints) — best-effort parse, nil on garbage.
-            local body = nil
-            pcall(function() body = M.safe_json_parse(res:data()) end)
-            safe_cb(nil, e, status, body)
+            local body, text = nil, nil
+            pcall(function() text = res:data(); body = M.safe_json_parse(text) end)
+            safe_cb(nil, e, status, body, opts.raw and type(text) == "string" and text or nil)
         end)
         req:on_success(function(res)
             local raw = nil
@@ -366,11 +372,17 @@ local function request_core(method, url, opts, cb)
             local data = M.safe_json_parse(raw)
             if data == nil and opts.empty_ok and (raw == nil or raw == "") then data = {} end
             if data == nil then
-                safe_cb(nil, "unparseable response")
+                if opts.raw then
+                    local status = nil
+                    pcall(function() status = res:status() end)
+                    safe_cb(nil, "unparseable response", status, nil, type(raw) == "string" and raw or "")
+                else
+                    safe_cb(nil, "unparseable response")
+                end
             else
                 local status = nil
                 pcall(function() status = res:status() end)
-                safe_cb(data, nil, status)
+                safe_cb(data, nil, status, nil, opts.raw and type(raw) == "string" and raw or nil)
             end
         end)
         req:execute()
@@ -395,6 +407,27 @@ function M.cli_request(verb, url, body, token, cb)
     local method = nil
     pcall(function() method = c2.HTTPMethod[verb] end)
     request_core(method, url, { payload = payload, bearer = token, empty_ok = true, timeout = 10000 }, cb)
+end
+
+-- a kick login's request: `verb` as above, a json body (a table) or nil, the kick access token as a bearer, only
+-- to https://api.kick.com/public/v1/*. cb(data, err, status, ebody, raw): see request_core `raw`.
+function M.kick_request(verb, url, body, token, cb)
+    local payload = nil
+    if body ~= nil then
+        payload = M.json_stringify(body)
+        if not payload then return cb(nil, "unserializable body") end
+    end
+    local method = nil
+    pcall(function() method = c2.HTTPMethod[verb] end)
+    request_core(method, url, { payload = payload, bearer = token, prefix = KICK_PREFIX, empty_ok = true, raw = true, timeout = 10000 }, cb)
+end
+
+-- a form post with no token header (a login ended at kick: the token rides in the form, like kick's own docs).
+-- cb(data, err, status): any 2xx counts, whatever the body says.
+function M.post_form(url, form, cb)
+    local method = nil
+    pcall(function() method = c2.HTTPMethod.Post end)
+    request_core(method, url, { payload = form, content_type = "application/x-www-form-urlencoded", empty_ok = true, raw = true, timeout = 10000 }, cb)
 end
 
 function M.get_json(url, timeout_ms, cb)
