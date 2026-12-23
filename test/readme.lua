@@ -94,6 +94,8 @@ local function copy_sweep(check, plugin, commands)
     local rel = path:match("docs/[^/]+$") or path
     scan(rel, read(path) or "", hits)
   end
+  scan("SECURITY.md", read(plugin .. "/SECURITY.md") or "", hits)
+  scan("CONTRIBUTING.md", read(plugin .. "/CONTRIBUTING.md") or "", hits)
   check(n > 0, "copy: finds the docs/*.md files (the scan is alive)")
   local ctx_lines = {}
   local sys = { words = { "/hshelp" }, channel = { add_system_message = function(_, m) ctx_lines[#ctx_lines + 1] = m end, add_message = function() end, get_name = function() return "x" end } }

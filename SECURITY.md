@@ -20,7 +20,7 @@ the latest release (`info.json` has its version).
 - your heatsync token (`data/account.txt` in the plugin folder) showing up in a log, a chat line, the websocket, or a request to anything but `https://heatsync.org/api/cli/`
 - a chat line or server response that makes the plugin read or write outside its own data folder
 - the plugin sending more than the readme's privacy section says it does
-- an emote drawn for someone who doesn't own it: a word renders only if the sender's own inventory has it
+- an emote drawn for someone who doesn't own it: a word renders only if the sender's own emotes have it
 
 ## scope
 

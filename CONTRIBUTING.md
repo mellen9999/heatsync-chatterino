@@ -20,7 +20,7 @@ each ends with `ALL PASS` when it's green. there is no linter or formatter set u
 
 - never call `os.*`. chatterino exposes none and it aborts the load on the real client; the harness strips `os` too, so tests catch it
 - features check what the build can do at boot (`caps.lua`) and degrade one at a time. a missing api must never raise an error
-- a word renders only if the sender's own heatsync inventory has it. the catalog is for completion, never rendering
+- a word renders only if the sender's own heatsync emotes have it. the catalog is for completion, never rendering
 
 ## commits and pull requests
 
