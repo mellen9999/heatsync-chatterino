@@ -65,7 +65,7 @@ function M.inv(channel, user, page)
             local nav = pages > 1 and (" · page " .. page .. "/" .. pages ..
                 " · /hsinv " .. luser .. " " .. (page < pages and page + 1 or 1) .. " for more") or ""
             local header = "[heatsync] " .. who .. "'s emotes (" .. total .. ")" .. nav .. " — click to insert:"
-            if not picker.render(channel, header, slice) then u.sysmsg(ctx, "inventory render failed") end
+            if not picker.render(channel, header, slice) then u.sysmsg(ctx, "emote menu render failed") end
         end)
     end)
 end
@@ -161,7 +161,7 @@ function M.register()
     c2.register_command("/hsemotes", function(ctx)
         local own = inventory.count()
         if own == 0 then
-            u.sysmsg(ctx, "inventory not loaded — sign in at heatsync.org once, then /hsrefresh")
+            u.sysmsg(ctx, "no emotes loaded — sign in at heatsync.org once, then /hsrefresh")
             return
         end
         local arg = ctx.words[2]
@@ -179,7 +179,7 @@ function M.register()
         for _, n in ipairs(recents.names()) do recent_set[n] = true end
         if query then
             for _, c in ipairs(law.offer(query, lctx)) do entries[#entries + 1] = c end
-            if #entries == 0 then u.sysmsg(ctx, "no inventory emotes matching '" .. arg .. "'"); return end
+            if #entries == 0 then u.sysmsg(ctx, "no emotes matching '" .. arg .. "'"); return end
         else
             local b = law.browse(lctx, lawctx.recent_keys())
             for _, section in ipairs({ b.recent, b.room, b.own }) do
@@ -213,13 +213,13 @@ function M.register()
         if not picker.render(ctx.channel, header, items) then u.sysmsg(ctx, "emote menu render failed") end
     end)
 
-    -- visual emote picker: searches your inventory + 7tv/bttv/ffz, shows the
+    -- visual emote picker: searches your emotes + 7tv/bttv/ffz, shows the
     -- matches as clickable images — clicking inserts the name into your input.
     local FIND_CAP = 40
     c2.register_command("/hsfind", function(ctx)
         local q = ctx.words[2]
         if not q or string.len(q) < 2 then
-            u.sysmsg(ctx, "usage: /hsfind <query> — searches your inventory + 7tv/bttv/ffz; click an emote to insert it")
+            u.sysmsg(ctx, "usage: /hsfind <query> — searches your emotes + 7tv/bttv/ffz; click an emote to insert it")
             return
         end
         local ch = ctx.channel

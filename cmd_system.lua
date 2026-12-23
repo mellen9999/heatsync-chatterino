@@ -55,7 +55,7 @@ function M.register(get_login)
         -- went to the log).
         local ok, started = pcall(inventory.refresh, login, nil, function(count, reason)
             if count then
-                u.sysmsg(ctx, "inventory refreshed: " .. tostring(count) .. " emotes")
+                u.sysmsg(ctx, "refreshed: " .. tostring(count) .. " emotes")
             else
                 u.sysmsg(ctx, "refresh failed: " .. tostring(reason))
             end
@@ -69,7 +69,7 @@ function M.register(get_login)
             u.sysmsg(ctx, "a refresh is already running; another is queued behind it")
             return
         end
-        u.sysmsg(ctx, "refreshing inventory for " .. login .. "…")
+        u.sysmsg(ctx, "refreshing emotes for " .. login .. "…")
     end)
 
     c2.register_command("/hsclear", function(ctx)
@@ -339,7 +339,7 @@ function M.register(get_login)
         end
         local first = inventory.index[1]
         if not first then
-            u.sysmsg(ctx, "inventory empty — /hsrefresh first")
+            u.sysmsg(ctx, "no emotes yet — /hsrefresh first")
             return
         end
         local text = "self-test: " .. first.name .. " >>selftest ok"

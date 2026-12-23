@@ -174,9 +174,9 @@ function M.refresh(login, v, cb)
         local prof = type(data.profile) == "table" and data.profile or nil
         local uid = prof and prof.id
         if not is_real_numeric_id(uid) then
-            net.log_warn("no heatsync inventory yet for " .. login ..
+            net.log_warn("no heatsync emotes yet for " .. login ..
                 " (profile id missing or shadow). sign in at heatsync.org once.")
-            report(nil, "no heatsync inventory yet for " .. login .. " — sign in at heatsync.org once")
+            report(nil, "no heatsync emotes yet for " .. login .. " — sign in at heatsync.org once")
             done()
             return
         end

@@ -1,4 +1,6 @@
 -- the readme can't drift from the plugin. run by test/harness.lua after the plugin is loaded.
+--   * the copy sweep: no retired wording (inventory, slots, 5,000, bring your emotes) in the readme,
+--     docs/*.md, the /hshelp lines or info.json. an allowlisted hit needs a reason
 --   * every /hs… command the readme names is registered
 --   * no version-like string or date outside a fenced code block (a readme with a version in it is
 --     stale on the next release; the changelog is where versions live)
@@ -53,4 +55,55 @@ local function run(check, plugin, _, commands)
         (#dead > 0 and (" — dead: " .. table.concat(dead, " ")) or ""))
 end
 
-return run
+-- ===== copy sweep: retired wording stays out of user-facing text =====
+-- the emote copy moved to device-first + "no slots, no count". code identifiers, routes and
+-- CHANGELOG history keep their old words and are not scanned.
+local BANNED = {
+  { "inventor", "inventory" },
+  { "%f[%w]slots?%f[%W]", "slot" },
+  { "%f[%d]5,?000%f[%D]", "5,000" },
+  { "bring your emotes", "bring your emotes" },
+}
+-- file -> { word = reason }: a listed hit is allowed there. none yet.
+local ALLOW = {}
+
+local function scan(where, text, hits)
+  local lower = text:lower()
+  for _, b in ipairs(BANNED) do
+    local a = ALLOW[where]
+    if not (a and a[b[2]]) and lower:find(b[1]) then hits[#hits + 1] = where .. " (" .. b[2] .. ")" end
+  end
+end
+
+local function read(path)
+  local h = io.open(path, "r")
+  if not h then return nil end
+  local s = h:read("a"); h:close(); return s
+end
+
+local function copy_sweep(check, plugin, commands)
+  local hits = {}
+  scan("README.md", read(plugin .. "/README.md") or "", hits)
+  scan("info.json", read(plugin .. "/info.json") or "", hits)
+  local p = io.popen('ls "' .. plugin .. '"/docs/*.md 2>/dev/null')
+  local docs = p and p:read("a") or ""
+  if p then p:close() end
+  local n = 0
+  for path in docs:gmatch("[^\n]+") do
+    n = n + 1
+    local rel = path:match("docs/[^/]+$") or path
+    scan(rel, read(path) or "", hits)
+  end
+  check(n > 0, "copy: finds the docs/*.md files (the scan is alive)")
+  local ctx_lines = {}
+  local sys = { words = { "/hshelp" }, channel = { add_system_message = function(_, m) ctx_lines[#ctx_lines + 1] = m end, add_message = function() end, get_name = function() return "x" end } }
+  commands["/hshelp"](sys)
+  scan("/hshelp", table.concat(ctx_lines, "\n"), hits)
+  check(#hits == 0, "copy: no retired wording in the readme, docs, info.json or /hshelp" ..
+    (#hits > 0 and (" — found: " .. table.concat(hits, " ")) or ""))
+end
+
+return function(check, plugin, host, commands)
+  run(check, plugin, host, commands)
+  copy_sweep(check, plugin, commands)
+end

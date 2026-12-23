@@ -1938,13 +1938,13 @@ check(not added_text_has("no emotes found", #chan.added - sb), "hsfind: a failed
 -- failure with the reason. before, both looked like "refreshing…" forever.
 sb = #chan.added
 commands["/hsrefresh"]({ words = { "/hsrefresh" }, channel = chan })
-check(added_text_has("refreshing inventory for " .. account.name, #chan.added - sb), "hsrefresh: optimistic line still shown")
+check(added_text_has("refreshing emotes for " .. account.name, #chan.added - sb), "hsrefresh: optimistic line still shown")
 http_answer("/api/profile/" .. account.name, { profile = { id = 42 } })
 http_answer("/api/users/42/emotes", { emotes = {
     { custom_name = "refA", url = "https://cdn.7tv.app/emote/A/1x.webp", width = 28, height = 28 },
     { custom_name = "refB", url = "https://cdn.7tv.app/emote/B/1x.webp", width = 28, height = 28 },
 } })
-check(added_text_has("inventory refreshed: 2 emotes", #chan.added - sb), "hsrefresh: success reports the emote count")
+check(added_text_has("refreshed: 2 emotes", #chan.added - sb), "hsrefresh: success reports the emote count")
 sb = #chan.added
 commands["/hsrefresh"]({ words = { "/hsrefresh" }, channel = chan })
 http_fail("/api/profile/" .. account.name)
@@ -1961,7 +1961,7 @@ http_answer("/api/profile/" .. account.name, { profile = { id = 42 } })
 http_answer("/api/users/42/emotes", { emotes = { { custom_name = "refA", url = "https://cdn.7tv.app/emote/A/1x.webp", width = 28, height = 28 } } })
 local refreshed_lines = 0
 for i = sb + 1, #chan.added do
-    if type(chan.added[i]) == "string" and chan.added[i]:find("inventory refreshed: 1 emotes", 1, true) then refreshed_lines = refreshed_lines + 1 end
+    if type(chan.added[i]) == "string" and chan.added[i]:find("refreshed: 1 emotes", 1, true) then refreshed_lines = refreshed_lines + 1 end
 end
 check(refreshed_lines == 2, "hsrefresh: both the in-flight and the queued refresh answer (" .. refreshed_lines .. ")")
 
