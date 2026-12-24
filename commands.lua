@@ -29,6 +29,7 @@ function M.register(get_login)
         require("cmd_layout").register()
         require("cmd_account").register() -- opt-in login: inert until /hslogin
         require("cmd_named").register() -- /hsnamed: the lines that said your name (needs the login)
+        require("cmd_vod").register() -- /hsvod: a twitch vod's chat, replayed into this split
         require("cmd_system").register(get_login) -- only these commands need the login
     end)
     c2.register_command = raw

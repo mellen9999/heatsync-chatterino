@@ -12,6 +12,7 @@ the site is the source of truth. the contracts are vendored as vectors (`scripts
 - **season clock**: the season comes from the server-anchored wall clock (`net.wall_ms()`, utc). no anchor yet means no season.
 - **completion room**: chatterino's completion event carries no channel, so tab / `:` completion is roomless (your emotes + catalog). `/hsemotes` and `/hsfind` know the room and show it.
 - **native twitch pings**: a plugin can't silence chatterino's own highlight, so the no-pings list only affects merged kick/youtube lines.
+- **vod replay (`/hsvod`)**: done, inside the split you type it in. the plugin api cannot open a split or a tab, so replayed lines sit among that split's own, each marked `[vod h:mm:ss]` (open an empty split first to keep them apart). it cannot see or drive a video player either, so the clock is the plugin's own: seek by command to line it up. 7tv, bttv and ffz words are drawn by the plugin on these lines, since chatterino draws them only on its own.
 - **overlays and modifiers**: no layer or transform in the api, so a zero-width emote draws inline with a tooltip that says so.
 - **sub mark on kick rows**: none. a kick line carries no chatter id the plugin may look a plus date up by (twitch lines use the numeric id, youtube lines the channel id, both through `GET /api/paints?ids=`), and a name is never matched across platforms.
 - **themes**: chatterino can't be recoloured by a plugin; `brand.lua` stays as it is.

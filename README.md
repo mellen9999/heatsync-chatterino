@@ -25,6 +25,7 @@ the plugin asks your chatterino build what it can do and degrades one feature at
 - `/hsfind <query>` — search your emotes and the catalog, click to insert
 - `/hsmulti kick:<slug>` or `yt:<handle>` — merge that chat into this tab (`off` undoes it)
 - `/hschat <query>` — find a message in a channel's chat history
+- `/hsvod <vod link or id> [time]` — replay a twitch vod's chat into this split, in time, each line marked `[vod 1:02:03]`. `/hsvod pause`, `play`, `+30`, `-30`, `1:02:03`, `speed 2`, `stop`. open the video yourself and seek both to the same time
 - `/hscard <user>` — a chatter's heatsync card
 - `/hshot` — the hottest live streams
 - `/hscontent` — flagged heatsync emotes (sexual, gore, drugs, hate, weapons) are hidden until you switch a category on, per device. a hidden emote in a line shows as a coloured `[sexual]` / `[gore]` / `[drugs]` / `[hate]` marker (`[hidden]` for a category nobody can switch on) instead of its picture, yours included. chatterino's own 7tv/bttv/ffz emotes are not filtered by these toggles
