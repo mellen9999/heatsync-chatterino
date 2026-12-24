@@ -591,8 +591,8 @@ local function do_line(ch, msg, hint, text)
 end
 
 -- the picks ticket `n` holds, or nil when its answer isn't in yet (the line shows plain and is redrawn
--- when it lands) or there is none. a ticket proves the sender uses heatsync, so they count as a known
--- heatsync user the same as a sender we saw post an emote
+-- when it lands) or there is none. a ticket proves the sender uses heatsync signed out, so
+-- the sender cache learns it and never looks them up
 local function ticket_picks(login, n)
     local id = ticket.id(n)
     local picks = id and ticketpicks.resolve(id)

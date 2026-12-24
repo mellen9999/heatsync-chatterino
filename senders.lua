@@ -109,24 +109,9 @@ function M.resolve(login, twitch_id)
     return nil
 end
 
--- pure membership check (no lookup queued): is this login
--- a known heatsync user? true iff we already have a positive emote set for
--- them — own login with a non-empty inventory, or a cached sender with a real
--- map. an HS user we've never seen post an emote reads false until their first
--- HS emote populates the cache (progressive, no lookup storm on silent chat).
-function M.is_known_hs(login)
-    if not login or login == "" then return false end
-    if M.own_login and login == M.own_login then
-        local map = M.own_map_fn and M.own_map_fn()
-        return type(map) == "table" and next(map) ~= nil
-    end
-    local hit = fresh(login)
-    return hit ~= nil and type(hit.map) == "table"
-end
-
--- a line of theirs carried an emote ticket: they use heatsync (signed out of it), so they are known
--- to be. a set we already hold is left as it is; one we don't gets an empty
--- one (a ticket's own words draw for that line alone, see render.lua)
+-- a line of theirs carried an emote ticket: they use heatsync signed out, so there is no account set
+-- to look up. a set we already hold is left as it is; one we don't gets an empty one, which stops a
+-- batch lookup for them on every line (a ticket's own words draw for that line alone, see render.lua)
 function M.note_hs(login)
     if type(login) ~= "string" or login == "" then return end
     if M.own_login and login == M.own_login then return end

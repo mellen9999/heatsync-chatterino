@@ -316,6 +316,8 @@ dofile(PLUGIN .. "/init.lua")
 local caps = require("caps")
 local inventory = require("inventory")
 local senders = require("senders")
+-- a sender is cached with a real emote set (no lookup is queued by asking)
+local function cached_set(login) return type(senders.resolve(login)) == "table" end
 local ws = require("ws")
 local render = require("render")
 
@@ -517,7 +519,7 @@ do
     local got = pics(n0 + 2)
     check(#got == 2 and got[1] == "https://cdn.heatsync.org/e/900.webp" and got[2] == "https://cdn.heatsync.org/e/900.webp",
         "tickets: both lines redraw with the sender's pick once it lands")
-    check(senders.is_known_hs("tickguy") and senders.is_known_hs("tickguy2"), "tickets: a ticketed sender is a known heatsync user (the flame)")
+    check(cached_set("tickguy") and cached_set("tickguy2"), "tickets: a ticketed sender is cached with no set of their own")
     check(senders.resolve("tickguy") ~= nil and next(senders.resolve("tickguy")) == nil, "tickets: the pick is that line's, not stored on the sender")
     local nb = #chan.replaced
     line("tickguy", "TickPog but no ticket")
@@ -539,14 +541,14 @@ do
     tp.flush()
     http_answer("/api/emote-tickets/" .. I6, { refs = {} })
     advance(500)
-    check(senders.is_known_hs("hellouser"), "tickets: a hello ticket makes the sender a known heatsync user")
+    check(cached_set("hellouser"), "tickets: a hello ticket makes the sender a known heatsync user")
 
     -- 404: plain forever, asked once
     line("deaduser", "ghost " .. T7)
     tp.flush()
     check(http_error("/api/emote-tickets/" .. I7, 404, { error = "not_found" }), "tickets: a dead id asks once")
     advance(500)
-    check(not senders.is_known_hs("deaduser"), "tickets: no such ticket is no flame")
+    check(not cached_set("deaduser"), "tickets: no such ticket leaves nothing cached")
     line("deaduser", "ghost " .. T7)
     tp.flush()
     check(not http_answer("/api/emote-tickets/" .. I7, { refs = {} }), "tickets: a 404 stays plain, not retried")
@@ -620,7 +622,7 @@ end
 -- else in the frame (unmatched/uncached) is ignored. emily (twitch id 3003)
 -- was cached by the earlier "senders: unknown sender" batch-lookup test.
 do
-    check(senders.is_known_hs("emily"), "senders: precondition — emily is cached before invalidate")
+    check(cached_set("emily"), "senders: precondition — emily is cached before invalidate")
     local before = #http_queue
     sockets[1].opts.on_text(register_payload({
         type = "emote:removed", username = "someoneelse", emoteName = "notEmily",
@@ -632,7 +634,7 @@ do
     } } })
     check(iurl ~= nil and iurl:find("twitch:3003", 1, true) ~= nil and iurl:find("&v=55", 1, true) ~= nil,
         "senders: invalidate refetch carries &v=<ver>")
-    check(senders.is_known_hs("emily"), "senders: emily re-cached after invalidate refetch")
+    check(cached_set("emily"), "senders: emily re-cached after invalidate refetch")
 end
 
 -- hostile senderKeys: non-strings, 1000 entries, injection-flavored strings —
@@ -728,7 +730,7 @@ check(#chan.replaced == rc, "render: dimension-less emote stays text (no giant i
 -- ===== ws batch unwrap (`/ws?b=1` coalescing, ws-coalesce.ts) =====
 do
     local s = sockets[#sockets]
-    check(not senders.is_known_hs("batchuser1"), "ws batch: precondition — batchuser1 unknown before the batch")
+    check(not cached_set("batchuser1"), "ws batch: precondition — batchuser1 unknown before the batch")
     s.opts.on_text(register_payload({
         type = "batch",
         messages = {
@@ -738,8 +740,8 @@ do
                 emoteData = { url = "https://cdn.heatsync.org/e/b2.webp", width = 32, height = 32 } },
         },
     }))
-    check(senders.is_known_hs("batchuser1"), "ws batch: first message in a batch frame is dispatched")
-    check(senders.is_known_hs("batchuser2"), "ws batch: second message in a batch frame is dispatched")
+    check(cached_set("batchuser1"), "ws batch: first message in a batch frame is dispatched")
+    check(cached_set("batchuser2"), "ws batch: second message in a batch frame is dispatched")
 
     -- cap: only the first 256 entries in an oversized batch are dispatched
     local msgs = {}
@@ -748,8 +750,8 @@ do
             emoteData = { url = "https://cdn.heatsync.org/e/cap.webp", width = 32, height = 32 } }
     end
     s.opts.on_text(register_payload({ type = "batch", messages = msgs }))
-    check(senders.is_known_hs("batchcap1"), "ws batch cap: an entry within the 256 cap is dispatched")
-    check(not senders.is_known_hs("batchcap300"), "ws batch cap: an entry past the 256 cap is not dispatched")
+    check(cached_set("batchcap1"), "ws batch cap: an entry within the 256 cap is dispatched")
+    check(not cached_set("batchcap300"), "ws batch cap: an entry past the 256 cap is not dispatched")
 
     -- non-table entries, and a nested "batch" entry, are ignored rather than
     -- crashing the unwrap (the server never nests batches — this is a
@@ -855,7 +857,7 @@ sockets[#sockets].opts.on_text(register_payload({
     type = "emote:broadcast", username = "flameuser", emoteName = "peepoHS",
     emoteData = { url = "https://cdn.heatsync.org/e/1.webp", width = 112, height = 112, hash = "peepoh1" },
 }))
-check(senders.is_known_hs("flameuser"), "marks: sender still known-HS after broadcast (detection kept)")
+check(cached_set("flameuser"), "marks: sender still known-HS after broadcast (the sender cache is unchanged)")
 local fm = fake_msg("flameuser", "7007", "just plain text no emotes")
 chan.msgs[#chan.msgs + 1] = fm
 rc = #chan.replaced
@@ -2456,7 +2458,7 @@ do
     advance(2500)                          -- senders.flush drains the queue
     local failed = http_fail("/api/users/emotes/batch")
     check(failed, "senders: batch lookup fired for the queued sender")
-    check(not senders.is_known_hs("ghostuser"), "senders: a failed lookup negative-caches (not known-HS)")
+    check(not cached_set("ghostuser"), "senders: a failed lookup negative-caches (not known-HS)")
 end
 
 -- senders: a bare-number body (valid json, not an object) must negative-cache
@@ -2467,7 +2469,7 @@ do
     advance(2500)
     local ok = pcall(http_answer, "/api/users/emotes/batch", 42)
     check(ok, "senders: a bare-number batch body doesn't throw")
-    check(not senders.is_known_hs("numuser"), "senders: a bare-number body negative-caches")
+    check(not cached_set("numuser"), "senders: a bare-number body negative-caches")
     senders.resolve("nextuser", "990101")
     advance(2500)
     check(http_fail("/api/users/emotes/batch"), "senders: the next batch still fires after a bare-number body")
@@ -2851,10 +2853,10 @@ do
         type = "emote:broadcast", username = "resyncuser", emoteName = "beforeResync",
         emoteData = { url = "https://cdn.heatsync.org/e/r.webp", width = 32, height = 32 },
     }))
-    check(senders.is_known_hs("resyncuser"), "senders: resyncuser known before the reconnect")
+    check(cached_set("resyncuser"), "senders: resyncuser known before the reconnect")
     ws.last_rx = net.now() - 65
     rsock.opts.on_open() -- simulates the reconnect's on_open firing
-    check(not senders.is_known_hs("resyncuser"), "senders: reconnect after a >60s rx gap resyncs (marks senders stale)")
+    check(not cached_set("resyncuser"), "senders: reconnect after a >60s rx gap resyncs (marks senders stale)")
 end
 
 -- the same gap also hides own-inventory pushes (an emote added on the site or another device while the
@@ -3587,7 +3589,7 @@ do
             type = "emote:broadcast", username = "heatuser1", emoteName = "peepoHS",
             emoteData = { url = "https://cdn.heatsync.org/e/1.webp", width = 112, height = 112, hash = "peepoh1" },
         }))
-        check(senders.is_known_hs("heatuser1"), "heat: precondition — hot chatter is a known heatsync user")
+        check(cached_set("heatuser1"), "heat: precondition — hot chatter is a known heatsync user")
         rc = #chan.replaced
         send("heatuser1", "61001", "third line")
         local m = last_repl()
