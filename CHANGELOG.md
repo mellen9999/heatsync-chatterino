@@ -6,8 +6,8 @@ what changed in each release, newest first. every dated `## x.y.z` heading has a
 
 ### changed
 
-- the fire mark on heatsync users is gone, with `/hsflame` and its setting; the plus `+` mark and the plus picked-badge glyphs do not exist here, so there was nothing else to remove. nobody wears a heatsync mark just for using heatsync (the heat bar is unchanged)
-- an active heatsync plus member wears one `+` sub mark before their name, in the colour of how long they have been subbed (seventeen steps, first day to ten years; the tooltip says the months). twitch and youtube chatters; kick lines carry no chatter id. it takes the place of a picked sub badge, and `/hsflair` switches it
+- the fire mark on heatsync users is gone, with `/hsflame` and its setting; this plugin never drew a plus mark or plus badge glyphs, so there was nothing else to remove. nobody wears a heatsync mark just for using heatsync (the heat bar is unchanged)
+- an active heatsync plus member wears one `H` sub mark before their name, in the colour of how long they have been subbed (seventeen steps, first day to ten years; the tooltip says the months). twitch and youtube chatters; kick lines carry no chatter id. it takes the place of a picked sub badge, and `/hsflair` switches it
 
 ## 1.21.0 - 2026-12-24
 

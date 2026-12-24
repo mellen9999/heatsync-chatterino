@@ -16,7 +16,7 @@ local M = {}
 local P = brand.palette
 local MONTH_MS = 2629746000 -- an average month: 365.2425 days over twelve
 local BATCH_MAX = 50 -- the server reads at most 50 ids
-local GLYPH = "+" -- the terminal app's mark; plain ascii, so any chatterino font has it
+local GLYPH = "H" -- heatsync's own text mark; plain ascii, so any chatterino font has it
 local TIP = "heatsync sub"
 
 -- the steps the mark's colour changes at, in whole months (120 is the ultimate)

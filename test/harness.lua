@@ -3835,7 +3835,7 @@ do
         check(pal_ok, "submark: every colour is a brand palette colour")
         check(submark.tip(1) == "heatsync sub · 1 month" and submark.tip(14) == "heatsync sub · 14 months", "submark: the tooltip names the months")
         local el0, el120 = submark.element(0), submark.element(120)
-        check(el0.type == "text" and el0.text == "+" and el0.color == P.cyan and not el0.style, "submark: the mark is a plain text glyph in the step colour")
+        check(el0.type == "text" and el0.text == "H" and el0.color == P.cyan and not el0.style, "submark: the mark is a plain text glyph in the step colour")
         check(el120.color == P.white and el120.tooltip == "heatsync sub · 120 months", "submark: the ultimate mark names its months")
 
         -- the lookup: GET /api/paints?ids= answers plus: id -> first-subscribed date
@@ -3851,7 +3851,7 @@ do
         end
         local function plus_of(m)
             for _, e in ipairs(m.init.elements) do
-                if type(e) == "table" and e.type == "text" and e.text == "+" then return e end
+                if type(e) == "table" and e.type == "text" and e.text == "H" then return e end
             end
         end
         local function fires(m)
@@ -3878,7 +3878,7 @@ do
             local m = last_repl()
             local mark, mi, ni = nil, nil, nil
             for i, e in ipairs(m.init.elements) do
-                if type(e) == "table" and e.type == "text" and e.text == "+" then mark, mi = e, i end
+                if type(e) == "table" and e.type == "text" and e.text == "H" then mark, mi = e, i end
                 if type(e) == "table" and e.flags == c2.MessageElementFlag.Username then ni = i end
             end
             check(mark and mi < ni, "submark: the mark sits before the username")
@@ -3968,16 +3968,16 @@ do
         -- re-processing never stacks the mark
         do
             local m = fake_msg("submember", "65001", "again")
-            table.insert(m.elements(), 2, { type = "text", words = { "+" }, flags = 0, tooltip = "heatsync sub · 6 months", trailing_space = true })
+            table.insert(m.elements(), 2, { type = "text", words = { "H" }, flags = 0, tooltip = "heatsync sub · 6 months", trailing_space = true })
             rc = #chan.replaced
             chan.msgs[#chan.msgs + 1] = m
             chan.appended_cb(m, nil)
             local n = 0
-            for _, e in ipairs(last_repl().init.elements) do if type(e) == "table" and e.type == "text" and e.text == "+" then n = n + 1 end end
+            for _, e in ipairs(last_repl().init.elements) do if type(e) == "table" and e.type == "text" and e.text == "H" then n = n + 1 end end
             check(#chan.replaced == rc + 1 and n == 1, "submark: re-processing never stacks the mark")
         end
-        -- a plain "+" a chatter typed is not our mark: only the one with our tooltip is stripped
-        check(submark.is_el({ words = { "+" }, tooltip = "heatsync sub · 3 months" }) and not submark.is_el({ words = { "+" } }) and not submark.is_el({ words = { "x" }, tooltip = "heatsync sub" }), "submark: only a lone + with the sub tooltip counts as ours")
+        -- a plain "H" a chatter typed is not our mark: only the one with our tooltip is stripped
+        check(submark.is_el({ words = { "H" }, tooltip = "heatsync sub · 3 months" }) and not submark.is_el({ words = { "H" } }) and not submark.is_el({ words = { "x" }, tooltip = "heatsync sub" }), "submark: only a lone + with the sub tooltip counts as ours")
 
         -- a numeric id only; nothing else becomes a lookup
         send("subjunk", "abc", "hi"); advance(4000)
