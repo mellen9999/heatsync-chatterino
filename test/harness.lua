@@ -3835,10 +3835,15 @@ do
         local pal_ok = true
         for _, t in ipairs(submark.TIERS) do pal_ok = pal_ok and allowed[(submark.ink(t))] == true end
         check(pal_ok, "submark: every colour is a brand palette colour")
-        check(submark.tip(1) == "heatsync sub · 1 month" and submark.tip(14) == "heatsync sub · 14 months", "submark: the tooltip names the months")
+        for _, c in ipairs({ { 0, "heatsync plus member" }, { 1, "1 month on heatsync plus" }, { 2, "2 months on heatsync plus" },
+            { 11, "11 months on heatsync plus" }, { 12, "1 year on heatsync plus" }, { 13, "1 year 1mo on heatsync plus" },
+            { 24, "2 years on heatsync plus" }, { 25, "2 years 1mo on heatsync plus" }, { 120, "10 years on heatsync plus" },
+            { 119, "9 years 11mo on heatsync plus" } }) do
+            check(submark.tip(c[1]) == c[2], "submark: the tooltip at " .. c[1] .. " months is the site's words")
+        end
         local el0, el120 = submark.element(0), submark.element(120)
         check(el0.type == "text" and el0.text == "H" and el0.color == P.cyan and not el0.style, "submark: the mark is a plain text glyph in the step colour")
-        check(el120.color == P.white and el120.tooltip == "heatsync sub · 120 months", "submark: the ultimate mark names its months")
+        check(el120.color == P.white and el120.tooltip == "10 years on heatsync plus", "submark: the ultimate mark names its months")
 
         -- the lookup: GET /api/paints?ids= answers plus: id -> first-subscribed date
         local now_ms = nm.iso_to_ms("2026-12-24T12:00:00.000Z") + 1000
@@ -3884,7 +3889,7 @@ do
                 if type(e) == "table" and e.flags == c2.MessageElementFlag.Username then ni = i end
             end
             check(mark and mi < ni, "submark: the mark sits before the username")
-            check(mark and mark.color == P.cyan and mark.tooltip == "heatsync sub · 6 months", "submark: 6 months wears cyan and says so")
+            check(mark and mark.color == P.cyan and mark.tooltip == "6 months on heatsync plus", "submark: 6 months wears cyan and says so")
             check(not fires(m), "submark: no fire in the rendered line")
         end
         rc = #chan.replaced
@@ -3896,18 +3901,18 @@ do
         send("oldmember", "65002", "again")
         do
             local e = plus_of(last_repl())
-            check(e and e.color == P.magenta and e.tooltip == "heatsync sub · 72 months", "submark: 72 months wears magenta")
+            check(e and e.color == P.magenta and e.tooltip == "6 years on heatsync plus", "submark: 72 months wears magenta")
         end
         -- a first-day member (date a little ahead of this clock) is 0 months, cyan
         send("newmember", "65003", "hi"); pump("/api/paints", plus_answer)
         send("newmember", "65003", "again")
-        check(plus_of(last_repl()) and plus_of(last_repl()).tooltip == "heatsync sub · 0 months", "submark: a first-day member is 0 months")
+        check(plus_of(last_repl()) and plus_of(last_repl()).tooltip == "heatsync plus member", "submark: a first-day member is 0 months")
         -- time moves: the same date, a year on, reads later months from the same cache
         now_ms = now_ms + 12 * M
         send("submember", "65001", "a year on")
         do
             local e = plus_of(last_repl())
-            check(e and e.tooltip == "heatsync sub · 18 months" and e.color == P.white, "submark: months follow the clock, 18 wears white")
+            check(e and e.tooltip == "1 year 6mo on heatsync plus" and e.color == P.white, "submark: months follow the clock, 18 wears white")
         end
         now_ms = now_ms - 12 * M
 
@@ -3964,13 +3969,13 @@ do
             local m = last_repl()
             local imgs = 0
             for _, e in ipairs(m.init.elements) do if type(e) == "table" and e.type == "scaling-image" then imgs = imgs + 1 end end
-            check(imgs == 0 and plus_of(m) and plus_of(m).tooltip == "heatsync sub · 12 months", "submark: the date landing swaps the flair for the sub mark")
+            check(imgs == 0 and plus_of(m) and plus_of(m).tooltip == "1 year on heatsync plus", "submark: the date landing swaps the flair for the sub mark")
         end
 
         -- re-processing never stacks the mark
         do
             local m = fake_msg("submember", "65001", "again")
-            table.insert(m.elements(), 2, { type = "text", words = { "H" }, flags = 0, tooltip = "heatsync sub · 6 months", trailing_space = true })
+            table.insert(m.elements(), 2, { type = "text", words = { "H" }, flags = 0, tooltip = "6 months on heatsync plus", trailing_space = true })
             rc = #chan.replaced
             chan.msgs[#chan.msgs + 1] = m
             chan.appended_cb(m, nil)
@@ -3979,7 +3984,7 @@ do
             check(#chan.replaced == rc + 1 and n == 1, "submark: re-processing never stacks the mark")
         end
         -- a plain "H" a chatter typed is not our mark: only the one with our tooltip is stripped
-        check(submark.is_el({ words = { "H" }, tooltip = "heatsync sub · 3 months" }) and not submark.is_el({ words = { "H" } }) and not submark.is_el({ words = { "x" }, tooltip = "heatsync sub" }), "submark: only a lone + with the sub tooltip counts as ours")
+        check(submark.is_el({ words = { "H" }, tooltip = "3 months on heatsync plus" }) and submark.is_el({ words = { "H" }, tooltip = "heatsync plus member" }) and submark.is_el({ words = { "H" }, tooltip = "1 year 2mo on heatsync plus" }) and not submark.is_el({ words = { "H" } }) and not submark.is_el({ words = { "x" }, tooltip = "heatsync sub" }) and not submark.is_el({ words = { "H" }, tooltip = "plus" }), "submark: only a lone + with the sub tooltip counts as ours")
 
         -- a numeric id only; nothing else becomes a lookup
         send("subjunk", "abc", "hi"); advance(4000)
@@ -4017,7 +4022,7 @@ do
         check(plus_of(yt_els("ys1", UCS)) == nil, "submark yt: the first line from an unseen channel is plain")
         pump("/api/paints", plus_answer)
         local ym = yt_els("ys2", UCS)
-        check(plus_of(ym) and plus_of(ym).tooltip == "heatsync sub · 12 months" and not fires(ym), "submark yt: a member's later line wears the mark")
+        check(plus_of(ym) and plus_of(ym).tooltip == "1 year on heatsync plus" and not fires(ym), "submark yt: a member's later line wears the mark")
         yt_els("yn1", UCN); pump("/api/paints", plus_answer)
         check(plus_of(yt_els("yn2", UCN)) == nil, "submark yt: a non-member never does")
         check(plus_of(yt_els("ys3", "UCshort")) == nil, "submark yt: a malformed channel id is never looked up")

@@ -17,12 +17,12 @@ local P = brand.palette
 local MONTH_MS = 2629746000 -- an average month: 365.2425 days over twelve
 local BATCH_MAX = 50 -- the server reads at most 50 ids
 local GLYPH = "H" -- heatsync's own text mark; plain ascii, so any chatterino font has it
-local TIP = "heatsync sub"
+local TIP_MEMBER = "heatsync plus member"
+local TIP_ON = " on heatsync plus"
 
 -- the steps the mark's colour changes at, in whole months (120 is the ultimate)
 M.TIERS = { 0, 1, 2, 3, 6, 9, 12, 18, 24, 36, 48, 60, 72, 84, 96, 108, 120 }
 M.GLYPH = GLYPH
-M.TIP = TIP
 
 -- whole months from a first-subscribed date (epoch ms) to now (epoch ms); a date in the future
 -- (a clock off by a day) is 0, never a negative or an invented tenure
@@ -54,8 +54,14 @@ function M.ink(months)
     return COLORS[t], t == 120
 end
 
+-- the site's words, byte for byte (client/utils/plus-tenure.js plusTenureTitle)
 function M.tip(months)
-    return TIP .. " · " .. tostring(months) .. (months == 1 and " month" or " months")
+    if months < 1 then return TIP_MEMBER end
+    if months < 12 then return tostring(months) .. " month" .. (months == 1 and "" or "s") .. TIP_ON end
+    local y, r = months // 12, months % 12
+    local yr = tostring(y) .. " year" .. (y == 1 and "" or "s")
+    if r > 0 then return yr .. " " .. tostring(r) .. "mo" .. TIP_ON end
+    return yr .. TIP_ON
 end
 
 -- the text element for a member of this many months
@@ -67,14 +73,15 @@ function M.element(months)
     return el
 end
 
--- is this element a sub mark we put on a prior render? (a lone glyph with our tooltip)
+-- is this element a sub mark we put on a prior render? (a lone glyph with one of our tooltips)
 local function read_words(el) return el.words end
 local function read_tooltip(el) return el.tooltip end
 function M.is_el(el)
     local ok, w = pcall(read_words, el)
     if not ok or type(w) ~= "table" or #w ~= 1 or w[1] ~= GLYPH then return false end
     local okt, tip = pcall(read_tooltip, el)
-    return okt and type(tip) == "string" and string.sub(tip, 1, #TIP) == TIP
+    return okt and type(tip) == "string"
+        and (tip == TIP_MEMBER or string.sub(tip, -#TIP_ON) == TIP_ON)
 end
 
 local who = {} -- twitch id -> login awaiting a lookup (for the render back-pass)
