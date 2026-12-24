@@ -9,6 +9,7 @@ local blockkey = require("blockkey")
 local law = require("law")
 local lawctx = require("lawctx")
 local u = require("cmdutil")
+local source = require("source")
 
 local M = {}
 
@@ -138,7 +139,10 @@ local function tile(c, ctx, recent)
     local says, words = lawctx.tile_words(ctx, e, c.tier)
     if not says.offered then return nil end
     local rec = e.rec
-    local label = e.name .. " · " .. (c.tier == "room" and "channel" or c.tier == "catalog" and e.provider or "heatsync")
+    -- the room's own set says "channel"; any other tile says what its picture really is (a saved copy of a 7tv
+    -- emote is 7tv's), and nothing at all when no address or provider says
+    local where = c.tier == "room" and "channel" or source.of(rec and rec.url, e.provider)
+    local label = where and (e.name .. " · " .. where) or e.name
     if recent then label = label .. " · recent" end
     if words then label = label .. " · " .. words end
     if rec then

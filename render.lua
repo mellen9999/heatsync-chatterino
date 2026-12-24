@@ -8,6 +8,7 @@
 -- passed through as objects, which chatterino clones. the render DECISION on a
 -- miss is two hash lookups per word and allocates nothing.
 local net = require("net")
+local source = require("source")
 local modifiers = require("modifiers")
 local caps = require("caps")
 local inventory = require("inventory")
@@ -189,7 +190,7 @@ local function draw_emote(elems, budget, word, set, emote)
         type = "scaling-image",
         images = set,
         flags = c2.MessageElementFlag.EmoteImage,
-        tooltip = word .. " · heatsync",
+        tooltip = source.tooltip(word, emote and emote.url),
         -- left-click any emote WE render → paste it into your input (like
         -- the /hsfind picker + how 7tv/bttv work in-browser). only emotes
         -- the plugin draws get this; chatterino owns clicks on emotes it

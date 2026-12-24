@@ -7,6 +7,7 @@
 local net = require("net")
 local caps = require("caps")
 local store = require("store")
+local source = require("source")
 local cmd_emotes = require("cmd_emotes")
 local cmd_archive = require("cmd_archive")
 local cmd_card = require("cmd_card")
@@ -34,7 +35,6 @@ end
 -- reliable marker; the tooltip suffix stays as a fallback. el is userdata on
 -- the real client, so every field read is pcall'd. the derived name is
 -- re-validated with is_safe_name — it's still just a string off an element.
-local SUFFIX = " · heatsync"
 local function read_el(el)
     return el.type, el.link, el.tooltip
 end
@@ -49,8 +49,14 @@ local function hs_emote_name(el)
     if okl and is_insert and type(link.value) == "string" then
         name = string.match(link.value, "^(%S+) $")
     end
-    if not name and type(tt) == "string" and #tt > #SUFFIX and string.sub(tt, -#SUFFIX) == SUFFIX then
-        name = string.sub(tt, 1, #tt - #SUFFIX)
+    if not name and type(tt) == "string" then
+        for _, word in ipairs(source.SUFFIXES) do
+            local suffix = " · " .. word
+            if #tt > #suffix and string.sub(tt, -#suffix) == suffix then
+                name = string.sub(tt, 1, #tt - #suffix)
+                break
+            end
+        end
     end
     if not name or not net.is_safe_name(name) then return nil end
     return name

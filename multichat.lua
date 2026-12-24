@@ -34,6 +34,7 @@
 -- catalog cache, so rendering these preserves the privacy invariant the same
 -- way render.lua's sender-inventory-only rule does.
 local net = require("net")
+local source = require("source")
 local ws = require("ws")
 local img = require("img")
 local caps = require("caps")
@@ -124,7 +125,7 @@ local function build_hs_elem(word, ref)
         type = "scaling-image",
         images = set,
         flags = c2.MessageElementFlag.EmoteImage,
-        tooltip = word .. " · heatsync",
+        tooltip = source.tooltip(word, ref.url, ref.provider),
         -- left-click inserts the name, same as render.lua's own hs emotes
         link = { type = c2.LinkType.InsertText, value = word .. " " },
     }

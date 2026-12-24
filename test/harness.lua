@@ -562,6 +562,93 @@ do
     check(cnt <= 40, "tickets: at most 40 picks of one ticket are read")
     check(next(tp.parse("nope")) == nil and next(tp.parse(nil)) == nil, "tickets: a non-table answer reads as no picks")
     check(tp.resolve("not-an-id") == false and tp.resolve("TOOLONGID") == false and tp.resolve(7) == false, "tickets: a malformed id asks nothing")
+    -- ===== where an emote comes from: the same emote reads the same said by a person or a bot =====
+    do
+        local source = require("source")
+        local MIRROR7 = "https://heatsync.org/e/7tv/01CLAUDEEMOTE000000000000"
+        local function tips(n)
+            local out = {}
+            for i = n + 1, #chan.replaced do
+                for _, e in ipairs(chan.replaced[i].new.init.elements) do
+                    if type(e) == "table" and e.type == "scaling-image" then out[#out + 1] = e.tooltip end
+                end
+            end
+            return out
+        end
+        -- the table: a provider's own cdn, heatsync's mirror of one's, what heatsync hosts, and nothing
+        for _, c in ipairs({
+            { "https://cdn.7tv.app/emote/01ABC/1x.webp", "7tv" },
+            { "https://cdn.betterttv.net/emote/5f1b/1x.webp", "bttv" },
+            { "https://cdn.frankerfacez.com/emote/9/1", "ffz" },
+            { "https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/3.0", "twitch" },
+            { "https://files.kick.com/emotes/4/fullsize", "kick" },
+            { "https://yt3.ggpht.com/abc=w24-h24", "youtube" },
+            { MIRROR7, "7tv" },
+            { "https://cdn.heatsync.org/e/bttv/5f1b.webp", "bttv" },
+            { "https://heatsync.org/e/ffz/9", "ffz" },
+            { "https://heatsync.org/e/twitch/25", "twitch" },
+            { "https://heatsync.org/e/kick/4", "kick" },
+            { "https://heatsync.org/e/yt/abc", "youtube" },
+            { "/e/7tv/01ABC", "7tv" },
+            { "https://cdn.heatsync.org/uploads/abc-1x.webp", "heatsync" },
+            { "https://heatsync.org/uploads/abc.webp", "heatsync" },
+            { "https://cdn.heatsync.org/e/900.webp", "heatsync" },
+            { "https://heatsync.org/e/hs/abc", "heatsync" },
+            { "/uploads/x.webp", "heatsync" },
+            { "https://example.com/x.png", false },
+            { "https://imgur.com/e/7tv/01ABC", false },
+            { "https://cdn.heatsync.org.evil.example/uploads/a.webp", false },
+            { "https://cdn.7tv.app.evil.example/emote/x/1x.webp", false },
+            { "https://user@cdn.7tv.app/emote/x/1x.webp", false },
+            { "http://cdn.7tv.app/emote/x/1x.webp", false },
+            { "//cdn.7tv.app/emote/x", false },
+            { "", false }, { 7, false },
+        }) do
+            check(source.of_url(c[1]) == (c[2] or nil), "source: " .. tostring(c[1]) .. " -> " .. tostring(c[2] or "no provider"))
+        end
+        -- a claim of heatsync, a saved copy or an upload is no evidence; a real provider's own filing is
+        check(source.of("https://example.com/x.png", "heatsync") == nil and source.of("https://example.com/x.png", "inventory") == nil
+            and source.of("https://example.com/x.png", "hs") == nil, "source: a claim of heatsync names nobody")
+        check(source.of(MIRROR7, "heatsync") == "7tv" and source.of(MIRROR7, "hs") == "7tv", "source: a saved copy of a 7tv emote is 7tv's")
+        check(source.of("https://cdn.heatsync.org/uploads/a.webp", "inventory") == "heatsync", "source: an upload is heatsync's")
+        check(source.of("https://example.com/x.png", "7TV") == "7tv", "source: a real provider's own filing holds")
+        check(source.tooltip("w", "https://example.com/x.png") == "w" and source.tooltip("w", MIRROR7) == "w · 7tv",
+            "source: no provider, no suffix; a provider, its word")
+
+        -- a person's line (the emote pushed from their own set, off its own cdn) and a bot's (ticketed: heatsync's
+        -- mirror of it, filed as an upload, as heatsync's, or as 7tv's): one word in the tooltip
+        senders.feed_broadcast("personsrc", "claude", { url = "https://cdn.7tv.app/emote/01CLAUDEEMOTE000000000000/1x.webp", width = 32, height = 32 })
+        local nb = #chan.replaced
+        line("personsrc", "claude")
+        local person = tips(nb)
+        check(#person == 1 and person[1] == "claude · 7tv", "source: a person's 7tv emote says 7tv")
+        local TB = { tk(5010), tk(5011), tk(5012) }
+        local IB = { tid(5010), tid(5011), tid(5012) }
+        local answers = {
+            { p = "hs", id = "hashclaude1", url = MIRROR7 },
+            { p = "7tv", id = "01CLAUDEEMOTE000000000000", url = MIRROR7 },
+            { p = "hs", id = "hashclaude2", url = "https://fourtf.com/claude.png" },
+        }
+        local want = { "claude · 7tv", "claude · 7tv", "claude" }
+        for i = 1, 3 do
+            line("botsrc" .. i, "claude " .. TB[i])
+            tp.flush()
+            http_answer("/api/emote-tickets/" .. IB[i], { refs = { claude = answers[i] } })
+        end
+        advance(500)
+        for i = 1, 3 do
+            local seen = nil
+            for j = #chan.replaced, 1, -1 do
+                for _, e in ipairs(chan.replaced[j].new.init.elements) do
+                    if type(e) == "table" and e.type == "scaling-image" and e.link and e.link.value == "claude "
+                        and e.images.i1.url == answers[i].url then seen = e.tooltip end
+                end
+                if seen then break end
+            end
+            check(seen == want[i], "source: bot line " .. i .. " says " .. want[i] .. " (got " .. tostring(seen) .. ")")
+        end
+    end
+
     -- the clock moved past a sender-batch beat: settle what it sent, so the senders tests below start clean
     advance(2500)
     while http_answer("/api/users/emotes/batch", { sets = {} }) do end
@@ -1516,6 +1603,7 @@ do
     commands["/hsemotes"]({ words = { "/hsemotes", "peepo" }, channel = chan })
     local t1 = tips(chan.added[#chan.added])
     check(#t1 == 1 and t1[1]:find("only heatsync users see it", 1, true) ~= nil, "marks: your own tile says only heatsync users see it")
+    check(t1[1]:find("peepoHS · heatsync · ", 1, true) == 1, "marks: a tile says where its picture is (heatsync's own upload here), never a guess")
     -- the room's set landed (the first call asked for it): the room's peepoHS is another picture
     local ra = http_answer("/api/emotes/user/somechannel", { emotes = {
         { name = "peepoHS", url = "https://cdn.heatsync.org/e/room1.webp", width = 64, height = 64, hash = "roomh1" },
@@ -2828,6 +2916,10 @@ do
     local subT = fire(fake_msg("menuuser123", "9001", "x"),
         { message_element = { type = "scaling-image", tooltip = "tipEmote · heatsync" } }).submenus["heatsync"]
     check(type(subT.actions["block tipEmote"]) == "function", "menu: tooltip suffix still works as a fallback")
+    -- the suffix is the emote's real provider now: a saved copy of a 7tv emote reads "<word> · 7tv"
+    local subS = fire(fake_msg("menuuser123", "9001", "x"),
+        { message_element = { type = "scaling-image", tooltip = "tipEmote · 7tv" } }).submenus["heatsync"]
+    check(type(subS.actions["block tipEmote"]) == "function", "menu: a provider suffix other than heatsync still names our emote")
 
     -- a native chatterino emote ("emote" element) is never ours to block, and a
     -- hostile insert value (command, space) yields nothing
@@ -3114,7 +3206,7 @@ do
     local native = { type = "emote", native = true, flags = c2.MessageElementFlag.EmoteImage }
 
     local ok, sm = run("modMote w!")
-    check(ok and sm:find("[modMote · heatsync · wide]", 1, true) and not sm:find("w!", 1, true),
+    check(ok and sm:find("[modMote · 7tv · wide]", 1, true) and not sm:find("w!", 1, true),
         "modifiers: postfix token consumed, named in the tooltip")
     ok, sm = run("modMote w!h!ffzX")
     check(ok and sm:find("· wide · flipH · flipH]", 1, true) and not sm:find("ffzX", 1, true),
@@ -3126,21 +3218,21 @@ do
     ok, sm = run("modMote z!")
     check(ok and sm:find("· zero-width (drawn inline here)]", 1, true), "modifiers: z! stays drawn inline, tooltip says so")
     ok, sm = run("hey w! modMote")
-    check(ok and sm:find("[modMote · heatsync · wide]", 1, true) and sm:find("hey", 1, true) and not sm:find("w!", 1, true),
+    check(ok and sm:find("[modMote · 7tv · wide]", 1, true) and sm:find("hey", 1, true) and not sm:find("w!", 1, true),
         "modifiers: prefix form attaches to the next heatsync emote")
     ok, sm = run("modMote one w! modMote")
-    check(ok and sm:find("[modMote · heatsync]", 1, true) and sm:find("[modMote · heatsync · wide]", 1, true),
+    check(ok and sm:find("[modMote · 7tv]", 1, true) and sm:find("[modMote · 7tv · wide]", 1, true),
         "modifiers: postfix wins only directly after an emote; later prefix hits the next one")
     ok, sm = run("modMote hi w! there")
-    check(ok and sm:find("w!", 1, true) and sm:find("[modMote · heatsync]", 1, true), "modifiers: prefix with no following heatsync emote stays as text")
+    check(ok and sm:find("w!", 1, true) and sm:find("[modMote · 7tv]", 1, true), "modifiers: prefix with no following heatsync emote stays as text")
     ok, sm = run("modMote hello w!")
-    check(ok and sm:find("hello", 1, true) and sm:find("w!", 1, true) and sm:find("[modMote · heatsync]", 1, true),
+    check(ok and sm:find("hello", 1, true) and sm:find("w!", 1, true) and sm:find("[modMote · 7tv]", 1, true),
         "modifiers: a modifier after a non-heatsync word stays as text")
     ok, sm = run("modMote", native, "w!")
-    check(ok and sm:find("<native>", 1, true) and sm:find("w!", 1, true) and sm:find("[modMote · heatsync]", 1, true),
+    check(ok and sm:find("<native>", 1, true) and sm:find("w!", 1, true) and sm:find("[modMote · 7tv]", 1, true),
         "modifiers: a modifier after a natively drawn emote stays as text")
     ok, sm = run("w!", native, "modMote")
-    check(ok and sm:find("w!", 1, true) and sm:find("[modMote · heatsync]", 1, true), "modifiers: a prefix held across a native element is released as text")
+    check(ok and sm:find("w!", 1, true) and sm:find("[modMote · 7tv]", 1, true), "modifiers: a prefix held across a native element is released as text")
     local before = #chan.replaced
     run("just w! text")
     check(#chan.replaced == before, "modifiers: a modifier word alone never triggers a rebuild")
@@ -3261,7 +3353,7 @@ do
             for i, w in ipairs(all) do
                 if w ~= "" and not want[i] then
                     if emote[w] then
-                        local base = w .. " · heatsync" .. (w:sub(-1) == "0" and modifiers.describe({ "zeroWidth" }) or "")
+                        local base = w .. " · 7tv" .. (w:sub(-1) == "0" and modifiers.describe({ "zeroWidth" }) or "")
                         local ms = {}
                         for _, m in ipairs(mods_of[i] or {}) do if not (m == "zeroWidth" and w:sub(-1) == "0") then ms[#ms + 1] = m end end
                         expect[#expect + 1] = "[" .. base .. modifiers.describe(ms, tint_of[i]) .. "]"

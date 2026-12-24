@@ -6,6 +6,7 @@ what changed in each release, newest first. every dated `## x.y.z` heading has a
 
 ### changed
 
+- an emote's hover and picker words say what the picture really is: 7tv, bttv, ffz, twitch, kick or youtube from its own address, and `heatsync` only for a picture heatsync itself hosts. a saved copy of a 7tv emote, or a signed-out sender's ticketed pick, says 7tv, the same as the person's own; a picture nothing names says no provider
 - the fire mark on heatsync users is gone, with `/hsflame` and its setting; this plugin never drew a plus mark or plus badge glyphs, so there was nothing else to remove. nobody wears a heatsync mark just for using heatsync (the heat bar is unchanged)
 - an active heatsync plus member wears one `H` sub mark before their name, in the colour of how long they have been subbed (seventeen steps, first day to ten years; the tooltip says the months). twitch and youtube chatters; kick lines carry no chatter id. it takes the place of a picked sub badge, and `/hsflair` switches it
 
