@@ -7204,6 +7204,9 @@ do
 
 -- ===== /hskicklogin + /hskick with a kick login kept on this device, no heatsync account: test/kicksend.lua =====
     dofile(PLUGIN .. "/test/kicksend.lua")(check, lane)
+
+-- ===== /hsvod: a vod's chat replayed into a split: test/vod.lua =====
+    dofile(PLUGIN .. "/test/vod.lua")(check, lane)
 end
 
 -- ===== the site's contract vectors (law, marks, tickets, mention match, kick leg): test/vectors.lua =====
