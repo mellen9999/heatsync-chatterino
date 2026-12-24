@@ -2,6 +2,27 @@
 
 what changed in each release, newest first. every dated `## x.y.z` heading has a matching tag and github release.
 
+## 1.21.0 - 2026-12-24
+
+### new
+
+- send to kick with no heatsync account: `/hskicklogin` keeps a kick login on this device (a pairing code, then yes or no), `/hskick` posts to kick's chat with it
+- `/hskick` and `/hsyt` send one line to a merged kick or youtube source through your login
+- stream events draw as rows, each with its own switch: raids in and out, hype trains (level and percent update in place), polls, predictions, shoutouts, kick room mode changes, the day's kick notices and youtube's pinned banner
+- a kick or connected-twitch channel-point redeem draws as a row with its cost and typed words; `/hsredeems` switches it
+- a deleted or banned kick or youtube line is struck, kick roles show as badge words; `/hsbadges` switches them
+- `/hsnamed` lists the lines that said your name while you were away; opening it marks them seen
+- flagged emotes can be hidden by category (all off by default); a hidden one draws as a coloured [category] marker, and the picker and tab-complete follow it
+
+### changed
+
+- the emote rules move to the site's v9; emoji only for the `:` list
+- emote notices use the site's words (saved, your list is full, sign in to keep your emotes)
+
+### fixed
+
+- signing out of kick really ends the login at kick: the sign-out goes through heatsync, since kick now refuses a revoke without the app's secret
+
 ## 1.20.1 - 2026-12-14
 
 ### fixed
