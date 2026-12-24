@@ -11,6 +11,7 @@ local store = require("store")
 local multichat = require("multichat")
 local heat = require("heat")
 local flair = require("flair")
+local submark = require("submark")
 local namecolor = require("namecolor")
 local images = require("images")
 local mutes = require("mutes")
@@ -79,6 +80,7 @@ function M.register(get_login)
         room.clear()
         heat.clear()
         flair.clear()
+        submark.clear()
         namecolor.clear()
         images.clear()
         mutes.clear()
@@ -112,7 +114,7 @@ function M.register(get_login)
     flag_command("/hsbadges", "kick role badges", store.kickbadges_enabled, store.set_kickbadges,
         "a merged kick line's roles show as short colored words before the name (mod, vip, sub, og…)")
     flag_command("/hsflair", "sub flair", store.flair_enabled, store.set_flair,
-        "the sub badge a heatsync user picked shows before their name")
+        "a heatsync plus member's sub mark (coloured by months subbed), or else the sub badge picked on heatsync, shows before the name")
     flag_command("/hscolors", "name colors", store.colors_enabled, store.set_colors,
         "heatsync users' picked name color on merged youtube lines")
     flag_command("/hsbackfill", "history backfill", store.backfill_enabled, store.set_backfill,
@@ -157,21 +159,6 @@ function M.register(get_login)
         "a connected streamer's prediction opening, locking and resolving shows as a row")
     flag_command("/hssubs", "kick sub rows", store.subs_enabled, store.set_subs,
         "a kick sub, resub, gift or KICKs gift shows as a navy row in the tabs the room is merged into, and the day's missed ones load when you merge it")
-
-    -- flame marker toggle (the 🔥 tag on heatsync users' messages)
-    c2.register_command("/hsflame", function(ctx)
-        local arg = ctx.words[2]
-        if arg == "on" then
-            store.set_flame(true)
-            u.sysmsg(ctx, "🔥 marker on — heatsync users tagged in chat")
-        elseif arg == "off" then
-            store.set_flame(false)
-            u.sysmsg(ctx, "🔥 marker off")
-        else
-            u.sysmsg(ctx, "🔥 marker is " .. (store.flame_enabled() and "on" or "off") ..
-                " · /hsflame on|off")
-        end
-    end)
 
     -- content categories: which flagged emotes may draw. every one is hidden until switched on here
     -- (the account has no setting this plugin can read, so the switches live on this device)
@@ -248,12 +235,13 @@ function M.register(get_login)
         u.sysmsg(ctx, "pinned message: " .. (store.pin_enabled() and "on" or "off") .. " (/hspin on|off)")
         local hc, hp = heat.stats()
         local fc, fp = flair.stats()
+        local sc, sp = submark.stats()
         local nc, np = namecolor.stats()
         u.sysmsg(ctx, "heat bars: " .. (store.heat_enabled() and "on" or "off") .. " (/hsheat on|off) · " ..
             tostring(hc) .. " cached, " .. tostring(hp) .. " pending")
         u.sysmsg(ctx, "kick role badges: " .. (store.kickbadges_enabled() and "on" or "off") .. " (/hsbadges on|off)")
         u.sysmsg(ctx, "sub flair: " .. (store.flair_enabled() and "on" or "off") .. " (/hsflair on|off) · " ..
-            tostring(fc) .. " cached, " .. tostring(fp) .. " pending")
+            tostring(fc + sc) .. " cached, " .. tostring(fp + sp) .. " pending")
         u.sysmsg(ctx, "name colors: " .. (store.colors_enabled() and "on" or "off") .. " (/hscolors on|off) · " ..
             tostring(nc) .. " cached, " .. tostring(np) .. " pending")
         u.sysmsg(ctx, "history backfill: " .. (store.backfill_enabled() and "on" or "off") .. " (/hsbackfill on|off)")
@@ -284,7 +272,7 @@ function M.register(get_login)
         u.sysmsg(ctx, "emotes: :name tab-complete · /hsemotes menu · /hsfind <q> search · /hsinv <user> [page] · /hsgif [query] [page] gifs")
         u.sysmsg(ctx, "archive: /hssearch <q> posts · /hschat <q> [@user] [#chan] chat-logs · /hslogs <user> [chan] · /hsmoments [<n>h] [plat] [pg] · /hsmoments on|off live spikes · /hshot [plat] [pg] · /hswhois <user> · /hscard <user>")
         u.sysmsg(ctx, "pings: /hsnoping <user> <twitch|kick|yt> · /hsunnoping <user> <plat> · /hsnopinglist (work logged out; logged in, the list syncs to your account)")
-        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hsredeems · /hsraids · /hshype · /hspolls · /hspredictions · /hssubs · /hspin · /hsflame · /hscontent · /hsheat · /hsbadges · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsholiday · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
+        u.sysmsg(ctx, "chat: /hsmulti kick:<slug>|yt:<handle>|off|auto on|off · /hslayout <link>|share · /hslive · /hsredeems · /hsraids · /hshype · /hspolls · /hspredictions · /hssubs · /hspin · /hscontent · /hsheat · /hsbadges · /hsflair · /hscolors · /hsbackfill · /hsmentions · /hsholiday · /hsmutes · /hsimages · /hspreviews · /hsblock <name> · /hsunblock <name> · /hsblocklist")
         u.sysmsg(ctx, "people (kept on this device; /hslogin moves them to your account): /hsnote <user> [text|-] · /hsmute <user> [plat] · /hsunmute <user> · /hsmutelist · /hsfollow <user> · /hsunfollow <user>")
         u.sysmsg(ctx, "log in (optional): /hslogin · /hslogout · /hsnamed lists the lines that said your name while you were away (needs a login with the account scope) · /hspin clear + right-click a message to pin it (need a login: heatsync checks you moderate the channel) · /hskick <text> · /hsyt <text> send one line to this tab's merged kick/youtube (a login with the chat scope; kick also takes /hskicklogin · /hskicklogout, a kick-only login with no heatsync account) · /hsblock and /hsunblock sync to your account")
         u.sysmsg(ctx, "system: /hsstatus · /hsrefresh · /hsarchive on|off · /hsclear")

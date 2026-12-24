@@ -33,6 +33,7 @@ local pin = require("pin")
 local spike = require("spike")
 local heat = require("heat")
 local flair = require("flair")
+local submark = require("submark")
 local namecolor = require("namecolor")
 local mutes = require("mutes")
 local account = require("account")
@@ -394,7 +395,7 @@ if caps.later then
     -- per handful of new chatters on a slower beat than senders (never urgent).
     -- each flush is isolated so one failing can't starve the others.
     net.every(4 * 1000, function()
-        for _, flush in ipairs({ heat.flush, flair.flush, namecolor.flush, mutes.flush }) do
+        for _, flush in ipairs({ heat.flush, flair.flush, submark.flush, namecolor.flush, mutes.flush }) do
             local ok, err = pcall(flush)
             if not ok then net.log_warn("lookup flush failed: " .. tostring(err)) end
         end

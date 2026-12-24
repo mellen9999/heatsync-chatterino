@@ -4,7 +4,7 @@
 -- no auth), batched like senders.lua and cached ~2 min like the extension's
 -- HEAT_CACHE_TTL, so a busy chat costs a request per handful of new chatters,
 -- never one per message. the number lives in the bar's tooltip — never an emoji
--- next to a score (the 🔥 marker is a separate thing, see render.lua).
+-- next to a score.
 --
 -- the anonymous socket also receives the server's global user:heat_batch_update
 -- push; it refreshes chatters we already hold (it never adds new ones).

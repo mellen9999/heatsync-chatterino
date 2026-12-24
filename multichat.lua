@@ -44,6 +44,7 @@ local namecolor = require("namecolor")
 local mention = require("mention")
 local cw = require("cw")
 local kickbadges = require("kickbadges")
+local submark = require("submark")
 
 local M = {
     -- fn(routing_tag, status) — wired by init.lua to live.lua's youtube feed.
@@ -588,29 +589,12 @@ local function mention_channels(cc_name, line)
     return out
 end
 
--- ----- the flame on kick / youtube rows -----
--- a sender is a known heatsync user when a line of theirs carried a usable hsEmotes map: the
--- server read it off THAT platform's own account (kick slug / youtube channel id), so there is
--- never a cross-platform name match. progressive like the twitch flame: it shows from the first
--- such line on, never before. two generations keep it bounded without bookkeeping per hit.
-local KNOWN_MAX = 2000
-local known_new, known_old, known_n = {}, {}, 0
-local function known_hs(key) return known_new[key] == true or known_old[key] == true end
-local function learn_hs(key)
-    if known_new[key] then return end
-    if known_n >= KNOWN_MAX then known_old, known_new, known_n = known_new, {}, 0 end
-    known_new[key] = true
-    known_n = known_n + 1
-end
-
-local FLAME = "🔥"
-
 -- ----- injection -----
 -- built ONCE at load, not re-created as a closure per target per message (a
 -- 250-line flood × N tabs would otherwise allocate a closure + upvalues each
 -- line). returns true on success, false if the target tab was gone (a drop);
 -- raises on a build failure, which the caller pcall-catches.
-local function inject_one(cc_name, line, tag, tag_color, display, uname_color, body, text, flame)
+local function inject_one(cc_name, line, tag, tag_color, display, uname_color, body, text, sub_months)
     local ch = c2.Channel.by_name(cc_name)
     if not ch or not ch:is_valid() then return false end
     local elems = {}
@@ -619,7 +603,7 @@ local function inject_one(cc_name, line, tag, tag_color, display, uname_color, b
     end
     elems[#elems + 1] = { type = "text", text = tag, color = tag_color }
     if line.chips then for _, chip in ipairs(line.chips) do elems[#elems + 1] = chip end end
-    if flame then elems[#elems + 1] = { type = "text", text = FLAME, trailing_space = true } end
+    if sub_months then elems[#elems + 1] = submark.element(sub_months) end
     elems[#elems + 1] = {
         type = "text",
         text = display .. ":",
@@ -727,14 +711,10 @@ function inject(line, only)
         line.chips = kickbadges.chips(line.badges, line.verified)
     end
 
-    -- the flame: a known heatsync sender on a chat line (support rows below have no name to mark)
-    local flame = false
-    if not line.fill and type(line.sender) == "string" and store.flame_enabled() then
-        if type(line.hsEmotes) == "table" and next(sanitize_hs_refs(line.hsEmotes) or {}) ~= nil then
-            learn_hs(line.sender)
-        end
-        flame = known_hs(line.sender)
-    end
+    -- the sub mark: an active heatsync plus member on a chat line (support rows below have no name
+    -- to mark). only youtube lines carry a chatter id to look one up by; kick lines have none
+    local sub_months = nil
+    if not line.fill and line.platform == "yt" then sub_months = submark.for_youtube(line.author_channel) end
 
     if line.fill then
         -- support / membership / sub rows: a solid navy notice, not a chat line
@@ -747,7 +727,7 @@ function inject(line, only)
         return
     end
     for cc_name in pairs(targets) do
-        local ok, res = pcall(inject_one, cc_name, line, tag, tag_color, display, uname_color, body, text, flame)
+        local ok, res = pcall(inject_one, cc_name, line, tag, tag_color, display, uname_color, body, text, sub_months)
         -- res==false: target tab closed/volatile (a drop). not ok: a systemic
         -- build failure. both bump the dropped counter so /hsstatus shows
         -- multichat isn't delivering rather than failing invisibly.
@@ -841,6 +821,7 @@ local function handle_yt(m, routing_tag)
         emotes = m.emotes,
         hsEmotes = m.hsEmotes,
         sender = type(m.authorChannelId) == "string" and m.authorChannelId ~= "" and #m.authorChannelId <= 64 and ("yt:" .. m.authorChannelId) or nil,
+        author_channel = m.authorChannelId,
     })
 end
 

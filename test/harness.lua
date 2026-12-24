@@ -323,10 +323,6 @@ check(caps.tier == 2, "caps: full stub detects t2")
 check(caps.menus == true, "caps: menus detected when c2.windows exposes the hook")
 check(menu_cb ~= nil, "menu: registered against c2.windows at boot (t2)")
 
--- core render tests below isolate emote rendering; the flame marker (on by
--- default, and correctly shown on own/known-HS messages) is tested in its own
--- section further down, so switch it off here.
-require("store").set_flame(false)
 
 -- boot fired the profile fetch for the signed-in stub account
 local answered = http_answer("/api/profile/mellen", { profile = { id = 42 } })
@@ -852,44 +848,21 @@ rc = #chan.replaced
 chan.appended_cb(sysm, nil)
 check(#chan.replaced == rc, "render: system messages skipped")
 
--- ===== flame marker (v1.0) =====
+-- ===== no heatsync mark for a heatsync user =====
 local store = require("store")
-store.set_flame(true) -- re-enable (core tests above switched it off)
--- feed a known-HS sender, then a TEXT-ONLY message from them → gets flamed
+-- feed a known-HS sender, then a TEXT-ONLY message from them: a heatsync user is not marked, so nothing is rebuilt
 sockets[#sockets].opts.on_text(register_payload({
     type = "emote:broadcast", username = "flameuser", emoteName = "peepoHS",
     emoteData = { url = "https://cdn.heatsync.org/e/1.webp", width = 112, height = 112, hash = "peepoh1" },
 }))
-check(senders.is_known_hs("flameuser"), "flame: sender known-HS after broadcast")
+check(senders.is_known_hs("flameuser"), "marks: sender still known-HS after broadcast (detection kept)")
 local fm = fake_msg("flameuser", "7007", "just plain text no emotes")
 chan.msgs[#chan.msgs + 1] = fm
 rc = #chan.replaced
 chan.appended_cb(fm, nil)
-check(#chan.replaced == rc + 1, "flame: known-HS text-only message rebuilt")
-local function has_flame(elems)
-    for _, e in ipairs(elems) do
-        if type(e) == "table" and e.type == "text" and e.text and e.text:find("🔥", 1, true) then return true end
-    end
-    return false
-end
-check(has_flame(chan.replaced[#chan.replaced].new.init.elements), "flame: 🔥 inserted on known-HS message")
-
--- non-HS sender text-only → not flamed, not rebuilt
-local nm = fake_msg("randolph", "8008", "i am not heatsync")
-chan.msgs[#chan.msgs + 1] = nm
-rc = #chan.replaced
-chan.appended_cb(nm, nil)
-check(#chan.replaced == rc, "flame: non-HS text-only message untouched")
-
--- /hsflame off → known-HS text-only no longer rebuilt
-commands["/hsflame"]({ words = { "/hsflame", "off" }, channel = chan })
-check(not store.flame_enabled(), "flame: /hsflame off flips flag")
-local fm2 = fake_msg("flameuser", "7007", "more plain text")
-chan.msgs[#chan.msgs + 1] = fm2
-rc = #chan.replaced
-chan.appended_cb(fm2, nil)
-check(#chan.replaced == rc, "flame: off → known-HS text-only not rebuilt")
-commands["/hsflame"]({ words = { "/hsflame", "on" }, channel = chan })
+check(#chan.replaced == rc, "marks: a known-HS text-only message is left alone, no fire mark")
+check(store.flame_enabled == nil and store.set_flame == nil, "marks: the flame setting is gone from the store")
+check(commands["/hsflame"] == nil, "marks: /hsflame is gone")
 
 -- ===== local block (v1.0) =====
 local bm = fake_msg("flameuser", "7007", "look peepoHS here")
@@ -906,8 +879,9 @@ commands["/hsblock"]({ words = { "/hsblock", "peepoHS" }, channel = chan })
 check(store.is_blocked("peepoHS", "peepoh1") and not store.is_blocked("peepoHS", "otherh2"), "block: /hsblock records the block (by hash)")
 local bm2 = fake_msg("flameuser", "7007", "look peepoHS here")
 chan.msgs[#chan.msgs + 1] = bm2
+rc = #chan.replaced
 chan.appended_cb(bm2, nil)
-check(not has_image(chan.replaced[#chan.replaced].new.init.elements), "block: peepoHS no longer an image after block")
+check(#chan.replaced == rc or not has_image(chan.replaced[#chan.replaced].new.init.elements), "block: peepoHS no longer an image after block")
 local cres = completion_cb({ query = "peepo" })
 local sawblocked = false
 for _, v in ipairs(cres.values) do if v == "peepoHS " then sawblocked = true end end
@@ -1335,12 +1309,11 @@ do
     check(ok, "multichat: a 500-entry hsEmotes map doesn't crash the sanitize pass")
 end
 
--- the flame on kick / youtube rows: a sender is known once a line of theirs carried a usable
--- hsEmotes map (read off that platform's own account); never before, never by a name match
+-- kick / youtube rows wear no fire mark, whether or not the sender carried an emote map
 do
     local function wears_flame(m)
         for _, e in ipairs(m.init.elements) do
-            if type(e) == "table" and e.type == "text" and e.text == "🔥" then return true end
+            if type(e) == "table" and e.type == "text" and e.text and e.text:find("🔥", 1, true) then return true end
         end
         return false
     end
@@ -1352,18 +1325,10 @@ do
         return chan.added[#chan.added]
     end
     local HS = { flmEmote = { url = "https://cdn.heatsync.org/e/fl1.webp", provider = "heatsync" } }
-    check(not wears_flame(kick("fl1", "flameguy", "plain first", nil)), "flame kick: a sender never seen with an emote map wears none")
-    check(wears_flame(kick("fl2", "flameguy", "flmEmote there", HS)), "flame kick: the line that carries an emote map wears it")
-    check(wears_flame(kick("fl3", "FlameGuy", "plain after", nil)), "flame kick: later plain lines of that sender wear it (slug case-folded)")
-    check(not wears_flame(kick("fl4", "someoneelse", "plain", nil)), "flame kick: another sender does not")
-    local bad = { nsfwOne = { url = "https://cdn.heatsync.org/e/fl2.webp", nsfw = true } }
-    kick("fl5", "gatedguy", "nsfwOne", bad)
-    check(wears_flame(kick("fl6", "gatedguy", "plain", nil)), "flame kick: a held map still marks a heatsync user (their line draws a marker)")
-    require("store").set_flame(false)
-    check(not wears_flame(kick("fl7", "flameguy", "plain off", nil)), "flame kick: /hsflame off hides it")
-    require("store").set_flame(true)
+    check(not wears_flame(kick("fl1", "flameguy", "plain first", nil)), "marks kick: a plain line wears no fire")
+    check(not wears_flame(kick("fl2", "flameguy", "flmEmote there", HS)), "marks kick: a line with a heatsync emote map wears no fire")
+    check(not wears_flame(kick("fl3", "FlameGuy", "plain after", nil)), "marks kick: later lines of that sender wear none")
 
-    -- youtube keys on the channel id, never on the display name
     commands["/hsmulti"]({ words = { "/hsmulti", "yt:@flameyt" }, channel = chan })
     local function yt(id, name, cid, hs)
         sock.opts.on_text(register_payload({
@@ -1372,10 +1337,8 @@ do
         }))
         return chan.added[#chan.added]
     end
-    check(not wears_flame(yt("y1", "Viewer", "UCaaa", nil)), "flame yt: unknown sender wears none")
-    check(wears_flame(yt("y2", "Viewer", "UCaaa", HS)), "flame yt: emote map makes the channel id known")
-    check(not wears_flame(yt("y3", "Viewer", "UCbbb", nil)), "flame yt: same display name, other channel id: no flame")
-    check(wears_flame(yt("y4", "Renamed", "UCaaa", nil)), "flame yt: follows the channel id through a rename")
+    check(not wears_flame(yt("y1", "Viewer", "UCaaa", HS)), "marks yt: a line with an emote map wears no fire")
+    check(not wears_flame(yt("y4", "Renamed", "UCaaa", nil)), "marks yt: later lines wear none")
     commands["/hsmulti"]({ words = { "/hsmulti", "off" }, channel = chan })
     commands["/hsmulti"]({ words = { "/hsmulti", "kick:xqc" }, channel = chan })
 end
@@ -1648,25 +1611,9 @@ do
     check(not leaked, "7tv completion: prefix names not matching the full query are filtered out")
 end
 
--- ===== idempotent markers (double-flame bug) =====
-require("store").set_flame(true)
--- flameuser is a known-HS sender (cached earlier). simulate a re-processed
--- message that ALREADY carries our flame before the username → must not stack.
-local reproc = fake_msg("flameuser", "7007", "hello again")
-do
-    local els = reproc.elements()
-    table.insert(els, 2, { type = "text", words = { "🔥" }, flags = 0, trailing_space = true })
-end
-rc = #chan.replaced
-chan.appended_cb(reproc, nil)
-do
-    local flames = 0
-    for _, e in ipairs(chan.replaced[#chan.replaced].new.init.elements) do
-        if type(e) == "table" and e.type == "text" and e.text == "🔥" then flames = flames + 1 end
-    end
-    check(flames == 1, "idempotent: re-processed message has exactly one flame (not stacked)")
-end
--- own messages are never flamed (redundant + avoids dropping native badges)
+-- ===== idempotent markers =====
+-- a re-processed message that ALREADY carries one of our marks before the username must not stack it
+-- (the heat bar is a lone-glyph text run the strip recognises; the sub mark's own test is further down)
 senders.own_login = "mellen"
 local ownmsg = fake_msg("mellen", "73266147", "my own message peepoHS")
 chan.msgs[#chan.msgs + 1] = ownmsg
@@ -1674,14 +1621,13 @@ chan.appended_cb(ownmsg, nil)
 do
     local flames = 0
     for _, e in ipairs(chan.replaced[#chan.replaced].new.init.elements) do
-        if type(e) == "table" and e.type == "text" and e.text == "🔥" then flames = flames + 1 end
+        if type(e) == "table" and e.type == "text" and e.text and e.text:find("🔥", 1, true) then flames = flames + 1 end
     end
-    check(flames == 0, "own messages get no flame")
+    check(flames == 0, "own messages get no fire mark")
 end
 
 -- ===== review fixes =====
 -- fix 1: /hsfind with a CAPITALIZED query still searches providers (lowercased)
-require("store").set_flame(false)
 wa = #chan.added
 commands["/hsfind"]({ words = { "/hsfind", "Kappa" }, channel = chan })
 http_answer("/api/emote-search?q=kappa", { results = { ["7tv"] = {
@@ -2023,7 +1969,6 @@ do
         for _, l in ipairs(log_lines) do if l:find("render failed", 1, true) then n = n + 1 end end
         return n
     end
-    require("store").set_flame(false)
     local base = count_fail_logs()
     MSG_NEW_THROWS = true
     -- flameuser/peepoHS is a cached known-HS sender → hit → reaches build_replacement
@@ -2044,7 +1989,6 @@ end
 -- CDN allowlist (beacon defense): an emote whose backing URL is on a
 -- non-allowlisted host must NOT be loaded — it falls back to text. the host here
 -- is the classic suffix-bypass ("heatsync.org.evil.com" is NOT ".heatsync.org").
-require("store").set_flame(false)
 senders.feed_broadcast("evilhost", "beaconMote",
     { url = "https://heatsync.org.evil.com/e/x.webp", width = 32, height = 32 })
 do
@@ -2080,7 +2024,6 @@ end
 -- user cares about, against production data shapes + real CDN URLs + real dims:
 --   1. seeing OTHER heatsync users' emotes   2. your OWN emotes rendering when
 --   you post   3. deep 7tv search results staying insert-only (privacy).
-require("store").set_flame(false)
 local FX = dofile(PLUGIN .. "/test/fixtures/real.lua")
 local function has_image_in(m)
     for _, e in ipairs(m.new.init.elements) do
@@ -3524,7 +3467,6 @@ end
 -- ===== v1.11 parity: heat bars, sub flair, name colors, user card, history backfill =====
 do
     local store = require("store")
-    store.set_flame(false)
 
     -- answer every pending request whose url matches; fn(req) builds the payload
     local function answer_all(pattern, fn)
@@ -3639,9 +3581,8 @@ do
     send("heatuser1", "61001", "second line")
     check(#chan.replaced == rc + 1, "heat: next line from a hot chatter rebuilt immediately from cache")
 
-    -- a known heatsync user who is also hot wears the bar, not the 🔥 beside it
+    -- a known heatsync user who is also hot wears the bar and nothing else
     do
-        store.set_flame(true)
         sockets[#sockets].opts.on_text(register_payload({
             type = "emote:broadcast", username = "heatuser1", emoteName = "peepoHS",
             emoteData = { url = "https://cdn.heatsync.org/e/1.webp", width = 112, height = 112, hash = "peepoh1" },
@@ -3651,7 +3592,7 @@ do
         send("heatuser1", "61001", "third line")
         local m = last_repl()
         check(#chan.replaced == rc + 1 and marker_count(m, "▌") == 1, "heat: a known hot chatter still gets the bar")
-        check(marker_count(m, "🔥") == 0, "heat: the bar replaces the flame, never both on one name")
+        check(marker_count(m, "🔥") == 0, "heat: no fire beside the bar")
     end
 
     -- idempotent: a message that already carries our bar + badge keeps exactly one
@@ -3853,6 +3794,239 @@ do
     check(not store.flair_enabled() and #chan.replaced == rc, "flair: /hsflair off → no badge, no rebuild")
     commands["/hsflair"]({ words = { "/hsflair", "on" }, channel = chan })
     check(store.flair_enabled(), "flair: /hsflair on restores it")
+
+    -- ---------------- heatsync sub mark (active plus members only) ----------------
+    do
+        local submark = require("submark")
+        local nm = require("net")
+        local P = require("brand").palette
+        local HEX = "^#%x%x%x%x%x%x$"
+
+        -- the step is the highest one at or under the months
+        for _, c in ipairs({ { 0, 0 }, { 1, 1 }, { 2, 2 }, { 3, 3 }, { 4, 3 }, { 5, 3 }, { 6, 6 }, { 8, 6 }, { 9, 9 }, { 11, 9 }, { 12, 12 },
+            { 17, 12 }, { 18, 18 }, { 35, 24 }, { 36, 36 }, { 59, 48 }, { 60, 60 }, { 107, 96 }, { 119, 108 }, { 120, 120 }, { 999, 120 } }) do
+            check(submark.tier(c[1]) == c[2], "submark: " .. c[1] .. " months is the " .. c[2] .. " step")
+        end
+        check(#submark.TIERS == 17 and submark.TIERS[17] == 120, "submark: seventeen steps, 120 the last")
+
+        -- whole months from the first-subscribed date: floor((now - since) / 2629746000 ms)
+        local M = 2629746000
+        check(submark.months(1000, 1000) == 0 and submark.months(0, M - 1) == 0 and submark.months(0, M) == 1, "submark: a month is 2629746000 ms, whole months only")
+        check(submark.months(5 * M, 4 * M) == 0, "submark: a date in the future is 0, never negative")
+        check(submark.months(nil, 5) == 0 and submark.months(0 / 0, 5) == 0 and submark.months(5, nil) == 0, "submark: junk dates are 0")
+        check(submark.months(0, 120 * M + 5) == 120, "submark: ten years")
+
+        -- the colour is the step's globe, all from the brand palette
+        local function ink_is(months, color, bold)
+            local c, b = submark.ink(months)
+            return c == color and (b == true) == (bold == true)
+        end
+        check(ink_is(0, P.cyan) and ink_is(9, P.cyan), "submark: 0 to 9 months are cyan")
+        check(ink_is(12, P.white) and ink_is(18, P.white), "submark: 12 and 18 months are white")
+        check(ink_is(24, P.green) and ink_is(36, P.blue), "submark: 24 green, 36 blue")
+        check(ink_is(48, P.red) and ink_is(60, P.yellow) and ink_is(72, P.magenta), "submark: 48 red, 60 yellow, 72 magenta")
+        check(ink_is(84, P.blue) and ink_is(96, P.red) and ink_is(108, P.green), "submark: 84 blue, 96 red, 108 green")
+        check(ink_is(120, P.white, true) and ink_is(999, P.white, true), "submark: the ultimate is white and bold")
+        check(ink_is(13, P.white) and ink_is(59, P.red) and ink_is(119, P.green), "submark: a month in between wears the step under it")
+        local allowed = {}
+        for _, v in pairs(P) do allowed[v] = true end
+        local pal_ok = true
+        for _, t in ipairs(submark.TIERS) do pal_ok = pal_ok and allowed[(submark.ink(t))] == true end
+        check(pal_ok, "submark: every colour is a brand palette colour")
+        check(submark.tip(1) == "heatsync sub · 1 month" and submark.tip(14) == "heatsync sub · 14 months", "submark: the tooltip names the months")
+        local el0, el120 = submark.element(0), submark.element(120)
+        check(el0.type == "text" and el0.text == "+" and el0.color == P.cyan and not el0.style, "submark: the mark is a plain text glyph in the step colour")
+        check(el120.color == P.white and el120.tooltip == "heatsync sub · 120 months", "submark: the ultimate mark names its months")
+
+        -- the lookup: GET /api/paints?ids= answers plus: id -> first-subscribed date
+        local now_ms = nm.iso_to_ms("2026-12-24T12:00:00.000Z") + 1000
+        local real_wall = nm.wall_ms
+        nm.wall_ms = function() return now_ms end
+        local SUBS = { ["65001"] = "2026-06-24T12:00:00.000Z", ["65002"] = "2020-12-20T12:00:00.000Z",
+            ["65003"] = "2027-01-02T12:00:00.000Z", ["65005"] = "garbage" }
+        local function plus_answer(r)
+            local plus = {}
+            for _, id in ipairs(ids_in(r.url)) do plus[id] = SUBS[id] end
+            return { paints = {}, plus = plus, colors = {} }
+        end
+        local function plus_of(m)
+            for _, e in ipairs(m.init.elements) do
+                if type(e) == "table" and e.type == "text" and e.text == "+" then return e end
+            end
+        end
+        local function fires(m)
+            for _, e in ipairs(m.init.elements) do
+                if type(e) == "table" and e.text and e.text:find("🔥", 1, true) then return true end
+            end
+            return false
+        end
+
+        -- earlier sections queued plenty of chatters: drain the queue so each batch below holds only ours
+        pump("/api/paints", plus_answer)
+        -- unseen chatter: plain until the lookup lands, then the back-pass draws the mark
+        rc = #chan.replaced
+        send("submember", "65001", "no emotes here")
+        check(#chan.replaced == rc, "submark: an unseen chatter is not rebuilt until the lookup lands")
+        advance(4000)
+        local preq
+        for _, r in ipairs(http_queue) do if r.url:find("/api/paints", 1, true) then preq = r end end
+        check(preq ~= nil and preq.method == "GET" and preq.url:find("ids=", 1, true) ~= nil and #ids_in(preq.url) <= 50, "submark: one bounded batched GET /api/paints?ids=")
+        answer_all("/api/paints", plus_answer)
+        advance(300)
+        check(#chan.replaced == rc + 1, "submark: back-pass rebuilt the member's earlier line")
+        do
+            local m = last_repl()
+            local mark, mi, ni = nil, nil, nil
+            for i, e in ipairs(m.init.elements) do
+                if type(e) == "table" and e.type == "text" and e.text == "+" then mark, mi = e, i end
+                if type(e) == "table" and e.flags == c2.MessageElementFlag.Username then ni = i end
+            end
+            check(mark and mi < ni, "submark: the mark sits before the username")
+            check(mark and mark.color == P.cyan and mark.tooltip == "heatsync sub · 6 months", "submark: 6 months wears cyan and says so")
+            check(not fires(m), "submark: no fire in the rendered line")
+        end
+        rc = #chan.replaced
+        send("submember", "65001", "second")
+        check(#chan.replaced == rc + 1 and plus_of(last_repl()) ~= nil, "submark: later lines wear it from cache")
+
+        -- the tenure is worked out at draw time from the date: 6 years is the 72 step, magenta
+        send("oldmember", "65002", "hi"); pump("/api/paints", plus_answer)
+        send("oldmember", "65002", "again")
+        do
+            local e = plus_of(last_repl())
+            check(e and e.color == P.magenta and e.tooltip == "heatsync sub · 72 months", "submark: 72 months wears magenta")
+        end
+        -- a first-day member (date a little ahead of this clock) is 0 months, cyan
+        send("newmember", "65003", "hi"); pump("/api/paints", plus_answer)
+        send("newmember", "65003", "again")
+        check(plus_of(last_repl()) and plus_of(last_repl()).tooltip == "heatsync sub · 0 months", "submark: a first-day member is 0 months")
+        -- time moves: the same date, a year on, reads later months from the same cache
+        now_ms = now_ms + 12 * M
+        send("submember", "65001", "a year on")
+        do
+            local e = plus_of(last_repl())
+            check(e and e.tooltip == "heatsync sub · 18 months" and e.color == P.white, "submark: months follow the clock, 18 wears white")
+        end
+        now_ms = now_ms - 12 * M
+
+        -- everyone else gets no heatsync mark at all: not a member, junk date, unknown
+        send("nonmember", "65004", "hi"); pump("/api/paints", plus_answer)
+        rc = #chan.replaced
+        send("nonmember", "65004", "again")
+        check(#chan.replaced == rc, "submark: a chatter who is not a member is not rebuilt")
+        send("junkdate", "65005", "hi"); pump("/api/paints", plus_answer)
+        rc = #chan.replaced
+        send("junkdate", "65005", "again")
+        check(#chan.replaced == rc, "submark: a junk date is no mark, no invented tenure")
+        send("badpayload", "65006", "hi"); advance(4000)
+        local bad_ok = true
+        for _, payload in ipairs({ { paints = 5 }, { plus = 5 }, {}, { error = "x" }, { paints = {}, plus = "x" }, { paints = {}, plus = { ["65006"] = 7 } } }) do
+            bad_ok = pcall(answer_all, "/api/paints", function() return payload end) and bad_ok
+            send("badpayload", "65006", "again"); advance(4000)
+        end
+        check(bad_ok, "submark: malformed answers degrade silently")
+        advance(300)
+
+        -- the plus mark replaces a picked flair badge, one mark per name; a non-member keeps the flair
+        FLAIRS["65001"] = { flair_type = "twitch_sub", broadcaster_login = "somestreamer", badge_url = BADGE1, badge_url_4x = BADGE4 }
+        FLAIRS["65007"] = FLAIRS["65001"]
+        send("flairplus", "65001", "x") -- cached member: never asks for a flair at all
+        do
+            local m = last_repl()
+            local imgs = 0
+            for _, e in ipairs(m.init.elements) do if type(e) == "table" and e.type == "scaling-image" then imgs = imgs + 1 end end
+            check(plus_of(m) and imgs == 0, "submark: a member with a picked flair wears the sub mark only")
+        end
+        send("flaironly", "65007", "x"); pump("/api/users/flair", flair_answer)
+        pump("/api/paints", plus_answer)
+        send("flaironly", "65007", "again")
+        do
+            local m = last_repl()
+            local imgs = 0
+            for _, e in ipairs(m.init.elements) do if type(e) == "table" and e.type == "scaling-image" then imgs = imgs + 1 end end
+            check(plus_of(m) == nil and imgs == 1, "submark: a non-member keeps their picked flair")
+        end
+        -- a flair that landed first is swapped out when the plus date lands after it
+        SUBS["65008"] = "2025-12-20T12:00:00.000Z"
+        FLAIRS["65008"] = FLAIRS["65001"]
+        send("late", "65008", "x"); advance(4000)
+        answer_all("/api/users/flair", flair_answer); advance(300)
+        do
+            local m = last_repl()
+            local imgs = 0
+            for _, e in ipairs(m.init.elements) do if type(e) == "table" and e.type == "scaling-image" then imgs = imgs + 1 end end
+            check(imgs == 1 and plus_of(m) == nil, "submark: flair first, the badge draws while the date is on its way")
+        end
+        answer_all("/api/paints", plus_answer); advance(300)
+        do
+            local m = last_repl()
+            local imgs = 0
+            for _, e in ipairs(m.init.elements) do if type(e) == "table" and e.type == "scaling-image" then imgs = imgs + 1 end end
+            check(imgs == 0 and plus_of(m) and plus_of(m).tooltip == "heatsync sub · 12 months", "submark: the date landing swaps the flair for the sub mark")
+        end
+
+        -- re-processing never stacks the mark
+        do
+            local m = fake_msg("submember", "65001", "again")
+            table.insert(m.elements(), 2, { type = "text", words = { "+" }, flags = 0, tooltip = "heatsync sub · 6 months", trailing_space = true })
+            rc = #chan.replaced
+            chan.msgs[#chan.msgs + 1] = m
+            chan.appended_cb(m, nil)
+            local n = 0
+            for _, e in ipairs(last_repl().init.elements) do if type(e) == "table" and e.type == "text" and e.text == "+" then n = n + 1 end end
+            check(#chan.replaced == rc + 1 and n == 1, "submark: re-processing never stacks the mark")
+        end
+        -- a plain "+" a chatter typed is not our mark: only the one with our tooltip is stripped
+        check(submark.is_el({ words = { "+" }, tooltip = "heatsync sub · 3 months" }) and not submark.is_el({ words = { "+" } }) and not submark.is_el({ words = { "x" }, tooltip = "heatsync sub" }), "submark: only a lone + with the sub tooltip counts as ours")
+
+        -- a numeric id only; nothing else becomes a lookup
+        send("subjunk", "abc", "hi"); advance(4000)
+        local junk = false
+        for _, r in ipairs(http_queue) do if r.url:find("abc", 1, true) then junk = true end end
+        check(not junk, "submark: a non-numeric user id is never queued")
+
+        -- /hsflair off hides the mark too, no rebuild
+        commands["/hsflair"]({ words = { "/hsflair", "off" }, channel = chan })
+        rc = #chan.replaced
+        send("submember", "65001", "flair off")
+        check(#chan.replaced == rc, "submark: /hsflair off → no mark, no rebuild")
+        commands["/hsflair"]({ words = { "/hsflair", "on" }, channel = chan })
+
+        -- no clock yet: no tenure is claimed
+        nm.wall_ms = function() return nil end
+        rc = #chan.replaced
+        send("oldmember", "65002", "no clock")
+        check(#chan.replaced == rc, "submark: with no clock there is no mark (no invented tenure)")
+        nm.wall_ms = real_wall
+
+        -- youtube: the channel id is the key (the first line asks, later lines wear it)
+        commands["/hsmulti"]({ words = { "/hsmulti", "yt:@substream" }, channel = chan })
+        local UCS = "UC" .. string.rep("s", 22)
+        local UCN = "UC" .. string.rep("n", 22)
+        SUBS["yt_" .. UCS] = "2025-12-20T12:00:00.000Z"
+        nm.wall_ms = function() return now_ms end
+        local function yt_els(id, cid)
+            local s = wsock()
+            s.opts.on_text(register_payload({ type = "youtube:chat", channelId = "@substream",
+                messages = { { id = id, user = "Viewer", text = "hello", authorChannelId = cid, timestamp = 1730000000000 } } }))
+            return chan.added[#chan.added]
+        end
+        pump("/api/paints", plus_answer)
+        check(plus_of(yt_els("ys1", UCS)) == nil, "submark yt: the first line from an unseen channel is plain")
+        pump("/api/paints", plus_answer)
+        local ym = yt_els("ys2", UCS)
+        check(plus_of(ym) and plus_of(ym).tooltip == "heatsync sub · 12 months" and not fires(ym), "submark yt: a member's later line wears the mark")
+        yt_els("yn1", UCN); pump("/api/paints", plus_answer)
+        check(plus_of(yt_els("yn2", UCN)) == nil, "submark yt: a non-member never does")
+        check(plus_of(yt_els("ys3", "UCshort")) == nil, "submark yt: a malformed channel id is never looked up")
+        commands["/hsmulti"]({ words = { "/hsmulti", "off" }, channel = chan })
+        nm.wall_ms = real_wall
+
+        -- nothing a plugin rebuilt in this whole run carries a fire mark
+        local any_fire = false
+        for _, r in ipairs(chan.replaced) do if fires(r.new) then any_fire = true end end
+        check(not any_fire, "submark: no fire mark on any rendered chat line")
+    end
 
     -- ---------------- name colors (youtube lines; never twitch) ----------------
     commands["/hsmulti"]({ words = { "/hsmulti", "yt:@ncstream" }, channel = chan })
@@ -4352,7 +4526,6 @@ end
 do
     local store = require("store")
     local images = require("images")
-    store.set_flame(false)
     local H = "https://i.example.com/"
 
     -- ---- detection (pure) ----
@@ -5194,7 +5367,6 @@ do
     local images = require("images")
     local previews = require("previews")
     local netm = require("net")
-    store.set_flame(false)
     store.set_images(false)
     store.set_previews(false)
     advance(61000) -- fresh per-minute windows
@@ -6941,7 +7113,7 @@ do
     check(#chan.added == before, "notice: no login, the account door says nothing extra")
 end
 
--- ===== cmd_system: the toggles, /hslive, /hspin, /hsflame, /hsstatus, /hshelp, /hsdump, /hsclear =====
+-- ===== cmd_system: the toggles, /hslive, /hspin, /hsstatus, /hshelp, /hsdump, /hsclear =====
 do
     local store = require("store")
     local out = {}
@@ -7003,15 +7175,8 @@ do
     check(#out >= 1, "cmd_system: /hspin clear always answers (login or not)")
     store.set_pin(pin_was)
 
-    -- /hsflame
-    local flame_was = store.flame_enabled()
-    txt = say("/hsflame", "off")
-    check(store.flame_enabled() == false and has(txt, "marker off"), "cmd_system: /hsflame off")
-    txt = say("/hsflame")
-    check(has(txt, "marker is off") and has(txt, "/hsflame on|off"), "cmd_system: bare /hsflame reports off")
-    txt = say("/hsflame", "on")
-    check(store.flame_enabled() == true and has(txt, "marker on"), "cmd_system: /hsflame on")
-    store.set_flame(flame_was)
+    -- /hsflame is gone with the mark
+    check(commands["/hsflame"] == nil, "cmd_system: no /hsflame command")
 
     -- /hsstatus: the build line, the socket, rendering, and every toggle's own state
     txt = say("/hsstatus")

@@ -20,14 +20,13 @@ local store = require("store")
 local ws = require("ws")
 local heat = require("heat")
 local flair = require("flair")
+local submark = require("submark")
 local recents = require("recents")
 local images = require("images")
 local mutes = require("mutes")
 local previews = require("previews")
 -- NOTE: render no longer requires `seventv` — it renders only the sender's
 -- heatsync inventory; native chatterino handles 7tv/bttv/ffz. see has_hits.
-
-local FLAME = "🔥"
 
 -- archive relay: a DEMAND SIGNAL, not a content feed — tells heatsync WHICH
 -- public twitch channel you're watching so its reader pool/EventSub can
@@ -347,15 +346,14 @@ local function is_username_el(el)
     return ok and has
 end
 
--- the marker row prepended before the username: heatsync sub-flair badge, then the 🔥
--- heatsync marker OR the heat bar (the caller never asks for both — never an emoji beside a score).
-local function insert_markers(elems, msg, want_flame, heat_info, want_flair)
-    if want_flair then
+-- the marker row prepended before the username: the heatsync sub mark (an active plus member) OR the
+-- sub-flair badge they picked (the caller never asks for both: one mark per name), then the heat bar.
+local function insert_markers(elems, msg, sub_months, heat_info, want_flair)
+    if sub_months then
+        table.insert(elems, submark.element(sub_months))
+    elseif want_flair then
         local fl = flair.element_for(msg.user_id)
         if fl then table.insert(elems, fl) end
-    end
-    if want_flame then
-        table.insert(elems, { type = "text", text = FLAME, trailing_space = true })
     end
     if heat_info then
         table.insert(elems, {
@@ -368,12 +366,12 @@ local function insert_markers(elems, msg, want_flame, heat_info, want_flair)
     end
 end
 
--- is this element a text marker we inserted on a prior render — the 🔥 flame or
+-- is this element a text marker we inserted on a prior render — the sub mark or
 -- a heat bar glyph? (single word)
 local function is_marker_el(el)
     local ok, w = pcall(read_words, el)
     if not ok or type(w) ~= "table" or #w ~= 1 then return false end
-    return w[1] == FLAME or heat.GLYPHS[w[1]] == true
+    return heat.GLYPHS[w[1]] == true or submark.is_el(el)
 end
 
 -- what goes under a line (an inline image, or a link preview's thumbnail + title)
@@ -397,16 +395,16 @@ end
 
 local rebuilt
 
-local function build_replacement(msg, read, want_flame, t, heat_info, want_flair, under, ticketed)
+local function build_replacement(msg, read, sub_months, t, heat_info, want_flair, under, ticketed)
     local elems = {}
     local markers_done = false
     local budget = { n = 0, ticketed = ticketed } -- emote/thread elements injected across THIS message
     for _, el in ipairs(msg:elements()) do
         local ok, ty = pcall(read_type, el)
         -- BEFORE the username, strip our own markers from a prior render so
-        -- re-processing (backpass) is idempotent — no stacked flames/badges.
+        -- re-processing (backpass) is idempotent — no stacked marks/badges.
         -- our flair badges are the only scaling-images that can precede the username
-        -- (sender emotes live in the body); our flame/heat bar are lone-glyph
+        -- (sender emotes live in the body); our sub mark/heat bar are lone-glyph
         -- text runs.
         -- native twitch badges are badge-type elements, so they pass through.
         if not markers_done then
@@ -414,7 +412,7 @@ local function build_replacement(msg, read, want_flame, t, heat_info, want_flair
                 goto continue
             end
             if is_username_el(el) then
-                insert_markers(elems, msg, want_flame, heat_info, want_flair)
+                insert_markers(elems, msg, sub_months, heat_info, want_flair)
                 markers_done = true
             end
         end
@@ -435,7 +433,7 @@ local function build_replacement(msg, read, want_flame, t, heat_info, want_flair
     -- fallback: no username element detected → markers at the very start
     if not markers_done then
         local pre = {}
-        insert_markers(pre, msg, want_flame, heat_info, want_flair)
+        insert_markers(pre, msg, sub_months, heat_info, want_flair)
         for i = #pre, 1, -1 do table.insert(elems, 1, pre[i]) end
     end
     if under and not budget.has_img then append_under(elems, under) end
@@ -593,8 +591,8 @@ local function do_line(ch, msg, hint, text)
 end
 
 -- the picks ticket `n` holds, or nil when its answer isn't in yet (the line shows plain and is redrawn
--- when it lands) or there is none. a ticket proves the sender uses heatsync, so it earns
--- the flame the same as a sender we saw post an emote
+-- when it lands) or there is none. a ticket proves the sender uses heatsync, so they count as a known
+-- heatsync user the same as a sender we saw post an emote
 local function ticket_picks(login, n)
     local id = ticket.id(n)
     local picks = id and ticketpicks.resolve(id)
@@ -658,29 +656,21 @@ local function do_process(ch, msg, hint)
     local read = nil
     if room_map or sender_map then read = lawdata.reader(room_map or nil, sender_map) end
 
-    -- rebuild if the message has renderable HS content, OR the sender is a
-    -- known HS user with the flame on, OR the sender has a chatterino badge,
-    -- a heat bar, or a sub flair (each resolved from a batched, cached lookup —
-    -- an unseen chatter queues one and renders plain until it lands).
-    -- the flame tags OTHER heatsync users so you can spot them — it's pointless
-    -- on your own messages, and skipping them avoids a needless rebuild that
-    -- would drop your native channel badges (e.g. your sub badge).
-    local want_flame = store.flame_enabled() and login ~= senders.own_login
-        and senders.is_known_hs(login)
+    -- rebuild if the message has renderable HS content, OR the sender is an active heatsync
+    -- plus member (the sub mark), OR has a heat bar or a picked sub flair (each resolved from a
+    -- batched, cached lookup — an unseen chatter queues one and renders plain until it lands).
+    -- a plus member's mark takes the place of a picked flair: one mark per name.
     local t = msg_time(msg)
     net.note_wall(t) -- a live message's server time anchors the wall clock (net.lua)
+    local sub_months = submark.for_twitch(msg.user_id, login)
     local heat_info = heat.info(login)
-    -- a line wears the flame OR the heat bar, never both side by side (the
-    -- extension's hsMarksWear): a score earns the bar and the bar replaces the 🔥
-    if heat_info then want_flame = false end
-    local want_flair = flair.has(msg.user_id, login)
+    local want_flair = not sub_months and flair.has(msg.user_id, login)
     local under = under_for(msg, text)
-    -- O(1) checks first; only pay the O(words) has_hits scan when neither the
-    -- flame, a heat bar nor a flair already forces the rebuild (Lua
-    -- `or` short-circuits).
-    if not (want_flame or heat_info or want_flair or under or has_hits(text, read, t) or ticketed) then return end
+    -- O(1) checks first; only pay the O(words) has_hits scan when neither a sub
+    -- mark, a heat bar nor a flair already forces the rebuild (Lua `or` short-circuits).
+    if not (sub_months or heat_info or want_flair or under or has_hits(text, read, t) or ticketed) then return end
 
-    local repl = build_replacement(msg, read, want_flame, t, heat_info, want_flair, under, ticketed)
+    local repl = build_replacement(msg, read, sub_months, t, heat_info, want_flair, under, ticketed)
     if hint then
         ch:replace_message(msg, repl, hint)
     else
@@ -967,6 +957,7 @@ function M.start()
     room.on_loaded = function(channel, map) M.backpass_room(channel, map) end
     heat.set_on_loaded(function(login) M.backpass(login) end)
     flair.set_on_loaded(function(login) M.backpass(login) end)
+    submark.set_on_loaded(function(login) M.backpass(login) end)
     images.on_loaded = function(url) M.backpass_url(url) end
     mutes.set_on_loaded(function(channel) M.backpass_channel(channel) end)
     ticketpicks.set_on_loaded(function(id) M.backpass_ticket(id) end)

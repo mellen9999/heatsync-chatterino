@@ -109,7 +109,7 @@ function M.resolve(login, twitch_id)
     return nil
 end
 
--- pure membership check (no lookup queued) for the flame marker: is this login
+-- pure membership check (no lookup queued): is this login
 -- a known heatsync user? true iff we already have a positive emote set for
 -- them — own login with a non-empty inventory, or a cached sender with a real
 -- map. an HS user we've never seen post an emote reads false until their first
@@ -125,7 +125,7 @@ function M.is_known_hs(login)
 end
 
 -- a line of theirs carried an emote ticket: they use heatsync (signed out of it), so they are known
--- to be, which earns the flame. a set we already hold is left as it is; one we don't gets an empty
+-- to be. a set we already hold is left as it is; one we don't gets an empty
 -- one (a ticket's own words draw for that line alone, see render.lua)
 function M.note_hs(login)
     if type(login) ~= "string" or login == "" then return end
@@ -133,7 +133,7 @@ function M.note_hs(login)
     local hit = fresh(login)
     if hit and type(hit.map) == "table" then return end
     put(login, {})
-    -- not on_loaded: nothing about their lines changed except the flame, and the line that told us
+    -- not on_loaded: nothing about their lines changed, and the line that told us
     -- is the one being drawn now
 end
 

@@ -1,4 +1,4 @@
--- persisted plugin config: local emote block list + flame-marker toggle.
+-- persisted plugin config: local emote block list + the plugin's on/off switches.
 -- kept out of the render/net hot paths as a tiny single-purpose module.
 --
 -- blocks are LOCAL by name (blocks.txt). when you log in (opt-in, account.lua) the
@@ -14,7 +14,6 @@ local cw = require("cw")
 local M = {}
 
 local BLOCKS_FILE = "blocks.txt"  -- "#h <hash> <name>" = exact-emote block; bare "name" = legacy
-local FLAME_FILE = "flame.txt"    -- "0" = off, anything else = on
 local ARCHIVE_FILE = "archive.txt" -- "0" = channel-signal off (ON by default, opt-out)
 local AUTOMC_FILE = "automulti.txt" -- "0" = auto-multichat off (ON by default)
 local LIVE_FILE = "live.txt"       -- "1" = live-status on (OFF by default, opt-in)
@@ -31,7 +30,6 @@ local blocked = {}
 local local_hash = {}
 -- account blocks: hash_blocked[hash] = true (in memory only, see header)
 local hash_blocked = {}
-local flame_on = true
 local archive_on = true -- default ON (opt-out) — tells heatsync which public
                          -- twitch channels you're watching so it archives them
                          -- itself; no message content ever leaves the plugin
@@ -61,7 +59,6 @@ end
 local function load()
     local raw = net.read_data(BLOCKS_FILE)
     if type(raw) == "string" then parse_blocks(raw) end
-    if file_is(FLAME_FILE, "0") then flame_on = false end
     -- default ON: only an explicit "0" on disk turns these off
     if file_is(ARCHIVE_FILE, "0") then archive_on = false end
     if file_is(AUTOMC_FILE, "0") then automc_on = false end
@@ -180,16 +177,6 @@ end
 -- with pairs() for membership and must NOT mutate the returned table.
 function M.blocked_set()
     return blocked
-end
-
--- ----- flame toggle -----
-function M.flame_enabled()
-    return flame_on
-end
-
-function M.set_flame(on)
-    flame_on = on and true or false
-    net.write_data(FLAME_FILE, flame_on and "1" or "0")
 end
 
 -- ----- content categories (default: every one hidden; see cw.lua) -----
