@@ -1,7 +1,8 @@
 -- a kick login that lives on this device and nowhere else: no heatsync account. the pairing (pairing.lua) hands
 -- the plugin kick's own token once; heatsync keeps no copy. it is kept in kicklogin.txt in the plugin's data
 -- folder (plain text, like any chat client's token), sent only to kick's chat api (net.kick_request), and
--- renewed through heatsync.org/api/cli/platform/refresh, which swaps the refresh token and stores nothing.
+-- renewed through heatsync.org/api/cli/platform/refresh, which swaps the refresh token and stores nothing, and
+-- ended through heatsync.org/api/cli/platform/revoke.
 -- the same life the terminal and the desktop app give this login: renewed shortly before it ends and once
 -- after kick turns it down, ended at kick on logout, dropped in plain words when it can no longer be renewed.
 -- tokens are never logged or printed (net.add_secret scrubs them from every log line and system message).
@@ -14,8 +15,8 @@ local M = {}
 local FILE = "kicklogin.txt"
 local TOKEN_MAX = 2048
 local RENEW_AHEAD_MS = 600 * 1000
-local KICK_REVOKE = "https://id.kick.com/oauth/revoke"
 local REFRESH_URL = net.ORIGIN .. "/api/cli/platform/refresh"
+local REVOKE_URL = net.ORIGIN .. "/api/cli/platform/revoke"
 
 M.AGAIN = "your kick login ended — log in again: /hskicklogin"
 
@@ -84,19 +85,15 @@ local function drop(why)
     if why then u.notify(why) end
 end
 
--- end a login at kick: the refresh token first (it can mint more), then the access token. cb(true) only when kick
--- took every token this login holds. kick answers 200 for any token it is asked to forget, so only a 200 counts.
+-- end a login at kick, through heatsync: kick only takes a revoke that carries the app's secret, which the plugin
+-- does not hold. the refresh token when there is one, else the access token; either ends both. one try.
+-- cb(true) only on a clear yes.
 local function revoke(h, cb)
-    local function one(token, hint, next_cb)
-        if not token_ok(token) then return next_cb(true) end
-        local t = net.percent_encode(token)
-        local form = "token=" .. t .. "&token_hint_type=" .. hint
-        net.post_form(KICK_REVOKE .. "?" .. form, form, function(_, err, status)
-            next_cb(err == nil and status ~= nil and status >= 200 and status < 300)
-        end)
-    end
-    one(h.refresh, "refresh_token", function(a)
-        one(h.access, "access_token", function(b) cb(a and b) end)
+    local token, hint = h.refresh, "refresh_token"
+    if not token_ok(token) then token, hint = h.access, "access_token" end
+    if not token_ok(token) then return cb(true) end
+    net.post_json(REVOKE_URL, { platform = "kick", token = token, token_type_hint = hint }, 8000, function(data)
+        cb(type(data) == "table" and data.revoked == true)
     end)
 end
 

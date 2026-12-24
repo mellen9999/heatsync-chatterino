@@ -29,6 +29,11 @@ local function run(check, lane)
         for i = #http.queue, 1, -1 do table.remove(http.queue, i) end
     end
     local function file() return net.read_data("kicklogin.txt") or "" end
+    -- the revoke's json body names the platform, the token and which kind it is
+    local function revokes(r, token, hint)
+        local p = r and r.payload or ""
+        return p:find('"platform":"kick"', 1, true) and p:find('"token":"' .. token .. '"', 1, true) and p:find('"token_type_hint":"' .. hint .. '"', 1, true)
+    end
     local function grant(a, r, extra)
         local g = { platform = "kick", access_token = a, refresh_token = r, expires_in = 3600, login = "Mellen", user_id = "7" }
         for k, v in pairs(extra or {}) do g[k] = v end
@@ -97,19 +102,17 @@ local function run(check, lane)
 
     -- no: ended at kick, nothing kept
     out = say("/hskicklogin", "no")
-    local rv = find("id.kick.com/oauth/revoke")
-    check(rv and rv.method == "POST" and rv.headers["Content-Type"] == "application/x-www-form-urlencoded" and rv.headers["Authorization"] == nil and rv.payload:find("token_hint_type=refresh_token", 1, true) and rv.url:find("token_hint_type=refresh_token", 1, true),
-        "kick login: no ends the refresh token at kick first, a form post with no heatsync token")
-    http.answer("id.kick.com/oauth/revoke", {})
-    rv = find("id.kick.com/oauth/revoke")
-    check(rv and rv.payload:find("token_hint_type=access_token", 1, true), "kick login: then the access token")
-    http.answer("id.kick.com/oauth/revoke", {})
+    local rv = find("/api/cli/platform/revoke")
+    check(rv and rv.url == "https://heatsync.org/api/cli/platform/revoke" and rv.method == "POST" and rv.headers["Content-Type"] == "application/json" and rv.headers["Authorization"] == nil and rv.headers["Origin"] == nil
+        and revokes(rv, R1, "refresh_token"),
+        "kick login: no ends it through heatsync by the refresh token, json, with no heatsync token")
+    http.answer("/api/cli/platform/revoke", { revoked = true })
+    check(find("/api/cli/platform/revoke") == nil and find("id.kick.com") == nil, "kick login: one call, and none to kick's own revoke")
     check(last():find("not saved", 1, true) and last():find("was ended", 1, true) and not kd.logged_in() and file() == "", "kick login: no keeps nothing and says the login was ended")
-    -- no, and kick cannot be reached: said, with where to end it
+    -- no, and heatsync cannot be reached: said, with where to end it
     login(A1, R1)
     say("/hskicklogin", "no")
-    http.fail("id.kick.com/oauth/revoke")
-    http.fail("id.kick.com/oauth/revoke")
+    http.fail("/api/cli/platform/revoke")
     check(last():find("could not be reached", 1, true) and last():find("kick.com", 1, true) and file() == "", "kick login: no, with kick unreachable, says where to end it by hand")
 
     -- ---- yes: kept ----
@@ -238,16 +241,23 @@ local function run(check, lane)
 
     -- ---- logout: ended at kick, forgotten here ----
     out = say("/hskicklogout")
-    check(find("id.kick.com/oauth/revoke") ~= nil and not kd.logged_in() and file() == "", "kick logout: forgotten here at once, and ended at kick")
-    http.answer("id.kick.com/oauth/revoke", {})
-    http.answer("id.kick.com/oauth/revoke", {})
+    check(find("/api/cli/platform/revoke") ~= nil and find("id.kick.com") == nil and not kd.logged_in() and file() == "", "kick logout: forgotten here at once, and ended through heatsync")
+    http.answer("/api/cli/platform/revoke", { revoked = true })
     check(last():find("logged out ✓ — kick", 1, true), "kick logout: says so when kick took it")
     check(say("/hskick", "x"):find("not logged in to kick", 1, true), "kick logout: a send after it asks for a login")
-    login(A1, R1, nil, "yes")
+    for _, how in ipairs({ { 404, {} }, { 502, { error_code = "upstream" } }, { "timeout" } }) do
+        login(A1, R1, nil, "yes")
+        say("/hskicklogout")
+        check(not kd.logged_in() and file() == "", "kick logout: forgotten before any answer (" .. how[1] .. ")")
+        if how[2] then http.error("/api/cli/platform/revoke", how[1], how[2]) else http.fail("/api/cli/platform/revoke") end
+        check(last():find("logged out here. kick could not be reached", 1, true) and last():find("kick.com", 1, true) and find("/api/cli/platform/revoke") == nil and file() == "",
+            "kick logout: " .. how[1] .. " says where to end the login by hand, and is not retried")
+    end
+    -- with no refresh token the access token ends it
+    login(A1, nil, nil, "yes")
     say("/hskicklogout")
-    http.fail("id.kick.com/oauth/revoke")
-    http.fail("id.kick.com/oauth/revoke")
-    check(last():find("logged out here. kick could not be reached", 1, true) and last():find("kick.com", 1, true), "kick logout: with kick unreachable it says where to end the login by hand")
+    check(revokes(find("/api/cli/platform/revoke"), A1, "access_token"), "kick logout: a login with no refresh token is ended by its access token")
+    http.answer("/api/cli/platform/revoke", { revoked = true })
 
     -- ---- the law of where a token goes ----
     local bad = {}
@@ -255,14 +265,15 @@ local function run(check, lane)
         local url, auth, body = r.url, r.headers and r.headers["Authorization"], r.payload or ""
         local with_kick = url:find("KICKACCESS", 1, true) or url:find("KICKREFRESH", 1, true) or body:find("KICKACCESS", 1, true) or body:find("KICKREFRESH", 1, true) or (auth and auth:find("KICKACCESS", 1, true))
         if auth and auth:find("KICKACCESS", 1, true) and url:sub(1, #KICK_API) ~= KICK_API then bad[#bad + 1] = "bearer to " .. url end
-        if with_kick and not (url:sub(1, #KICK_API) == KICK_API or url:find("^https://id%.kick%.com/oauth/revoke") or url == "https://heatsync.org/api/cli/platform/refresh") then
+        if with_kick and not (url:sub(1, #KICK_API) == KICK_API or url == "https://heatsync.org/api/cli/platform/refresh" or url == "https://heatsync.org/api/cli/platform/revoke") then
             bad[#bad + 1] = "a kick token to " .. url
         end
         if url:find("^https://heatsync%.org/api/cli/platform/refresh") and auth then bad[#bad + 1] = "a heatsync token on a renewal" end
-        -- the access token never goes to heatsync; only the refresh token does, and only on the renewal
-        if url:find("^https://heatsync%.org") and (url:find("KICKACCESS", 1, true) or body:find("KICKACCESS", 1, true)) then bad[#bad + 1] = "a kick access token to heatsync" end
+        -- the access token goes to heatsync only to end a login that has no refresh token
+        if url:find("^https://heatsync%.org") and (url:find("KICKACCESS", 1, true) or (body:find("KICKACCESS", 1, true) and not url:find("/platform/revoke$"))) then bad[#bad + 1] = "a kick access token to heatsync" end
+        if url:find("id.kick.com", 1, true) then bad[#bad + 1] = "a call to kick's revoke" end
     end
-    check(#bad == 0, "kick tokens: the access token rides only to kick, the refresh token only to heatsync's renewal route and kick's revoke" .. (#bad > 0 and (" — " .. table.concat(bad, "; ")) or ""))
+    check(#bad == 0, "kick tokens: the access token rides only to kick, the rest only to heatsync's renewal and revoke routes" .. (#bad > 0 and (" — " .. table.concat(bad, "; ")) or ""))
     account.logout(function() end)
     kd.logout(function() end)
     clear()
