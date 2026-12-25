@@ -292,9 +292,7 @@ function M.register(get_login)
                 u.sysmsg(ctx, "no messages in this channel")
                 return
             end
-            net.log_info("dump: id=" .. tostring(msg.id) .. " login=" .. tostring(msg.login_name) ..
-                " flags=" .. tostring(msg.flags) .. " frozen=" .. tostring(msg.frozen))
-            net.log_info("dump: text=" .. tostring(msg.message_text))
+            net.log_info("dump: flags=" .. tostring(msg.flags) .. " frozen=" .. tostring(msg.frozen))
             for i, el in ipairs(msg:elements()) do
                 local ty, fl, ts = "?", "?", "?"
                 pcall(function() ty = tostring(el.type) end)
@@ -303,7 +301,7 @@ function M.register(get_login)
                 local extra = ""
                 pcall(function()
                     if el.type == "text" then
-                        extra = " words=[" .. table.concat(el.words, "|") .. "] color=" .. tostring(el.color)
+                        extra = " words=" .. tostring(#el.words) .. " color=" .. tostring(el.color)
                     end
                 end)
                 net.log_info("dump: [" .. i .. "] type=" .. ty .. " flags=" .. fl ..

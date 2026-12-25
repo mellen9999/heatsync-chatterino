@@ -6062,11 +6062,11 @@ do
         local blob = texts()
         check(blob:find("account: logged in as Me_own · account chat", 1, true) and blob:find("expires ", 1, true), "status: shows login, scopes and expiry date")
         check(not blob:find("SECRETTOKEN", 1, true) and not blob:find("hscli_", 1, true), "status: never shows the token")
-        -- a chat line that happens to contain a token is redacted by /hsdump's log
+        -- a chat line that happens to contain a token never reaches /hsdump's log
         local m = fake_msg("dumper", "1", "oops " .. TOKEN)
         ch.msgs[#ch.msgs + 1] = m
         run("/hsdump")
-        check(not logs_have("SECRETTOKEN") and logs_have("[REDACTED]"), "dump: a token in the dumped line is redacted in the log")
+        check(not logs_have("SECRETTOKEN"), "dump: a token in the dumped line is not in the log")
         net.log_info("manual " .. TOKEN)
         net.log_warn("manual " .. TOKEN)
         check(not logs_have("SECRETTOKEN"), "logs: net.log_info/log_warn redact the token")
@@ -7307,8 +7307,13 @@ do
     commands["/hsdump"](mk_ctx({ "/hsdump" }, dm))
     check(has(table.concat(out, "\n"), "last message dumped to log (3 elements)"), "cmd_system: /hsdump counts the elements it dumped")
     local dumped = false
-    for i = nlog + 1, #log_lines do if log_lines[i]:find("dump: id=", 1, true) then dumped = true end end
-    check(dumped, "cmd_system: /hsdump writes the message to the log")
+    local private = false
+    for i = nlog + 1, #log_lines do
+        if log_lines[i]:find("dump: flags=", 1, true) then dumped = true end
+        if log_lines[i]:find("dumpuser", 1, true) or log_lines[i]:find("one two", 1, true) then private = true end
+    end
+    check(dumped, "cmd_system: /hsdump writes the element dump to the log")
+    check(not private, "cmd_system: /hsdump logs no name and no message text")
 
     -- /hsclear says what it emptied (last: later blocks do not depend on the caches)
     txt = say("/hsclear")
