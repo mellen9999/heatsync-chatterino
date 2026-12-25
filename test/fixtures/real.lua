@@ -1,6 +1,5 @@
--- REAL heatsync.org production data (fetched live), pinned as a hermetic
--- fixture for the end-to-end integration test. regenerate with the python
--- block in this file's git history if the API shape ever drifts.
+-- real heatsync.org responses, pinned as a hermetic fixture for the
+-- end-to-end integration test.
 return {
   inventory = {
     { name="BigDog", url="https://cdn.frankerfacez.com/emote/755634/animated/1", width=128, height=128 },

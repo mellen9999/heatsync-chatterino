@@ -7131,7 +7131,6 @@ end
 -- ===== /hslayout: share-link grammar parity + command =====
 do
     local layout = require("layout")
-    local function eq(a, b) return layout.build(a) == b end
     local t = layout.parse("t:xqc,k:xqc+t:asmongold+junk+k:Trainwreck-s+t:xqc,k:xqc")
     check(#t == 3 and t[1].twitch == "xqc" and t[1].kick == "xqc" and t[3].kick == "trainwreck-s", "layout: parse drops junk + dupes, lowercases")
     check(layout.build(t) == "t:xqc,k:xqc+t:asmongold+k:trainwreck-s", "layout: build canonical")
