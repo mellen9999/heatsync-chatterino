@@ -208,8 +208,8 @@ c2.register_callback(
 -- own-inventory delta iff `_ch` is our emote:watch room ("emotes/<id>").
 -- emitInventoryEvent (server) always dual-emits to `user:<id>` (auth-only,
 -- never reaches this anonymous socket) AND `emotes/<id>` (what emote:watch
--- joins) — server/services/ws-connections.ts:emitInventoryEvent, verified
--- against the running server 2026-09-24. `emotes:refresh` goes through the
+-- joins) — server/services/ws-connections.ts:emitInventoryEvent.
+-- `emotes:refresh` goes through the
 -- exact same helper, so it ALWAYS carries this _ch too; there's no bare
 -- (unmarked) form to hedge for. everything else with these types is the
 -- global viewer-push broadcast (ws-connections.ts:broadcast, no _ch at all)
