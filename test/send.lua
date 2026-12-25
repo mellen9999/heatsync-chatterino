@@ -32,10 +32,10 @@ local function run(check, lane)
     local out = say("/hskick", tab, "hello", "there")
     check(out:find("not logged in to kick", 1, true) and out:find("/hskicklogin", 1, true) and out:find("no heatsync account needed", 1, true) and out:find("/hslogin", 1, true) and sent_to("/api/cli/kick/send") == nil, "send: logged out, /hskick says how to log in (kick alone or heatsync) and sends nothing")
     -- a login without the chat scope: says to tick it
-    check(account.install(TOKEN, "2099-01-01T00:00:00.000Z", { "account" }, nil, "Mellen", 5), "send: setup install")
+    check(account.install(TOKEN, "2099-01-01T00:00:00.000Z", { "account" }, nil, "Me_own", 5), "send: setup install")
     out = say("/hskick", tab, "hello")
     check(out:find("tick 'chat'", 1, true) and out:find("/hskicklogin", 1, true) and sent_to("/api/cli/kick/send") == nil, "send: a login with no chat scope is told to tick it (or to use a kick login), nothing sent")
-    check(account.install(TOKEN, "2099-01-01T00:00:00.000Z", { "account", "chat" }, nil, "Mellen", 5), "send: setup install with chat")
+    check(account.install(TOKEN, "2099-01-01T00:00:00.000Z", { "account", "chat" }, nil, "Me_own", 5), "send: setup install with chat")
 
     -- the one kick source of this tab, the words after the command as the line
     out = say("/hskick", tab)

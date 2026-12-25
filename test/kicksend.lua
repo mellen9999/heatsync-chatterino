@@ -35,7 +35,7 @@ local function run(check, lane)
         return p:find('"platform":"kick"', 1, true) and p:find('"token":"' .. token .. '"', 1, true) and p:find('"token_type_hint":"' .. hint .. '"', 1, true)
     end
     local function grant(a, r, extra)
-        local g = { platform = "kick", access_token = a, refresh_token = r, expires_in = 3600, login = "Mellen", user_id = "7" }
+        local g = { platform = "kick", access_token = a, refresh_token = r, expires_in = 3600, login = "Me_own", user_id = "7" }
         for k, v in pairs(extra or {}) do g[k] = v end
         return { status = "grant", grant = g }
     end
@@ -95,7 +95,7 @@ local function run(check, lane)
 
     -- ---- held until the person answers; never on disk before ----
     login(A1, R1)
-    check(last():find("signed in as mellen on kick", 1, true) and last():find("is that you?", 1, true) and last():find("/hskicklogin yes", 1, true), "kick login: asks whose login it is before keeping it")
+    check(last():find("signed in as me_own on kick", 1, true) and last():find("is that you?", 1, true) and last():find("/hskicklogin yes", 1, true), "kick login: asks whose login it is before keeping it")
     check(not kd.logged_in() and file() == "", "kick login: nothing is written before the answer")
     check(say("/hskick", "hi"):find("answer first", 1, true) and find("kick.com") == nil, "kick login: a send before the answer says to answer, sends nothing")
     check(not net.redact("x " .. A1 .. " y"):find(A1, 1, true) and not net.redact(R1):find(R1, 1, true), "kick login: a waiting login's tokens are scrubbed from the log")
@@ -118,10 +118,10 @@ local function run(check, lane)
     -- ---- yes: kept ----
     login(A1, R1)
     out = say("/hskicklogin", "yes")
-    check(out:find("logged in ✓ — kick: mellen · no heatsync account needed", 1, true) and kd.logged_in() and kd.name() == "mellen", "kick login: yes keeps it, in the terminal's words")
+    check(out:find("logged in ✓ — kick: me_own · no heatsync account needed", 1, true) and kd.logged_in() and kd.name() == "me_own", "kick login: yes keeps it, in the terminal's words")
     check(file():find(A1, 1, true) and file():find(R1, 1, true), "kick login: it is kept in the plugin's data folder")
     check(not account.logged_in(), "kick login: no heatsync login was made")
-    check(require("kickdevice").status_line():find("mellen", 1, true) and not require("kickdevice").status_line():find(A1, 1, true), "kick login: the status line names the login and never the token")
+    check(require("kickdevice").status_line():find("me_own", 1, true) and not require("kickdevice").status_line():find(A1, 1, true), "kick login: the status line names the login and never the token")
 
     -- ---- a send: slug -> id once, then the line ----
     clear()
@@ -225,14 +225,14 @@ local function run(check, lane)
 
     -- ---- a heatsync login with the chat scope is used first, like the terminal ----
     clear()
-    check(account.install("hscli_kicksendtoken_0123456789", "2099-01-01T00:00:00.000Z", { "account", "chat" }, nil, "Mellen", 5), "kick send: setup a heatsync login")
+    check(account.install("hscli_kicksendtoken_0123456789", "2099-01-01T00:00:00.000Z", { "account", "chat" }, nil, "Me_own", 5), "kick send: setup a heatsync login")
     say("/hskick", "via heatsync")
     check(find("/api/cli/kick/send") and not find("api.kick.com"), "kick send: a heatsync login with the chat scope sends through heatsync as before")
     clear()
     account.logout(function() end)
     clear()
     -- a heatsync login without it falls to the kick login on this device
-    check(account.install("hscli_kicksendtoken_0123456789", "2099-01-01T00:00:00.000Z", { "account" }, nil, "Mellen", 5), "kick send: setup a heatsync login with no chat scope")
+    check(account.install("hscli_kicksendtoken_0123456789", "2099-01-01T00:00:00.000Z", { "account" }, nil, "Me_own", 5), "kick send: setup a heatsync login with no chat scope")
     say("/hskick", "own login")
     check(find("/public/v1/chat") and not find("/api/cli/kick/send"), "kick send: with no chat scope the kick login on this device sends")
     http.answer("/public/v1/chat", { data = { is_sent = true } })

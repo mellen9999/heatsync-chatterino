@@ -65,7 +65,7 @@ local Account = {}
 Account.__index = Account
 function Account:is_valid() return true end
 function Account:is_anon() return false end
-function Account:login() return "mellen" end
+function Account:login() return "me_own" end
 function c2.current_account() return setmetatable({}, Account) end
 
 c2.LinkType = { Url = "url" }
@@ -109,7 +109,7 @@ end
 -- this line at all means boot survived it without erroring.
 check(caps.menus == false, "menus: absent api → caps.menus false on " .. MODE)
 
-check(http_answer("/api/profile/mellen", { profile = { id = 42 } }), "boot: profile fetch fired")
+check(http_answer("/api/profile/me_own", { profile = { id = 42 } }), "boot: profile fetch fired")
 http_answer("/api/users/42/emotes", { emotes = {
     { custom_name = "peepoHS", url = "https://x/1.webp", width = 112, height = 112, usage_count = 5 },
 } })
@@ -207,10 +207,10 @@ end
 do
     local mention = require("mention")
     local senders = require("senders")
-    senders.own_login = "mellen"
+    senders.own_login = "me_own"
     check(caps.highlight == false, "mentions: no Highlighted flag → caps.highlight false on " .. MODE)
-    check(mention.fields("hey mellen", "kk") == nil, "mentions: silently off without the flag on " .. MODE)
-    check(mention.matches("hey mellen", "mellen"), "mentions: pure matching still safe on " .. MODE)
+    check(mention.fields("hey me_own", "kk") == nil, "mentions: silently off without the flag on " .. MODE)
+    check(mention.matches("hey me_own", "me_own"), "mentions: pure matching still safe on " .. MODE)
 end
 
 -- twitch game/title lines ride the same live toggle; with no c2.Channel / render
@@ -314,7 +314,7 @@ if MODE == "t1" then
     c2.HTTPMethod = { Get = "GET", Post = "POST", Put = "PUT", Delete = "DELETE" }
     caps.detect()
     check(caps.account == true and caps.tier == 1, "account/t1: verbs + timers → login available, still tier 1")
-    local ok = account.install("hscli_DEGRADETOKEN12345", "2099-01-01T00:00:00.000Z", { "account" }, nil, "Mellen", 5)
+    local ok = account.install("hscli_DEGRADETOKEN12345", "2099-01-01T00:00:00.000Z", { "account" }, nil, "Me_own", 5)
     check(ok and account.logged_in(), "account/t1: a token installs")
     http_answer("/api/cli/mutes", { mutes = { { username = "bob" } }, v = 1 })
     check(not mutes.enabled(), "account/t1: account mutes are silently off below the render path")

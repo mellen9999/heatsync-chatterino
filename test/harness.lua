@@ -168,7 +168,7 @@ end
 function c2.register_command(name, fn) commands[name] = fn return true end
 function c2.register_callback(_, fn) completion_cb = fn end
 
-local account = { valid = true, anon = false, name = "mellen" }
+local account = { valid = true, anon = false, name = "me_own" }
 local Account = {}
 Account.__index = Account
 function Account:is_valid() return account.valid end
@@ -327,14 +327,14 @@ check(menu_cb ~= nil, "menu: registered against c2.windows at boot (t2)")
 
 
 -- boot fired the profile fetch for the signed-in stub account
-local answered = http_answer("/api/profile/mellen", { profile = { id = 42 } })
+local answered = http_answer("/api/profile/me_own", { profile = { id = 42 } })
 check(answered ~= nil, "boot: profile fetch fired for signed-in account")
 http_answer("/api/users/42/emotes", { emotes = {
     { custom_name = "peepoHS", url = "https://cdn.heatsync.org/e/1.webp", width = 112, height = 112, usage_count = 9, zero_width = false, hash = "peepoh1" },
     { custom_name = "OMEGALUL2", url = "https://cdn.heatsync.org/e/2.webp", width = 56, height = 56, usage_count = 3 },
 } })
 check(inventory.count() == 2, "inventory: 2 emotes loaded")
-check(inventory.login == "mellen", "inventory: login adopted")
+check(inventory.login == "me_own", "inventory: login adopted")
 
 -- ws connected + replayed watch
 check(#sockets == 1, "ws: socket opened at boot")
@@ -342,7 +342,7 @@ sockets[1].opts.on_open()
 check(ws.connected, "ws: connected flag")
 local saw_watch = false
 for _, s in ipairs(sockets[1].sent) do
-    if s:find("emote:watch", 1, true) and s:find("mellen", 1, true) then saw_watch = true end
+    if s:find("emote:watch", 1, true) and s:find("me_own", 1, true) then saw_watch = true end
 end
 check(saw_watch, "ws: emote:watch sent for own login")
 
@@ -367,7 +367,7 @@ advance(6000) -- discovery sweep
 check(chan.appended_cb ~= nil, "render: channel hooked by discovery")
 
 -- own message with own emote → replaced with scaling-image
-local m1 = fake_msg("mellen", "1001", "hello peepoHS world")
+local m1 = fake_msg("me_own", "1001", "hello peepoHS world")
 chan.msgs[#chan.msgs + 1] = m1
 chan.appended_cb(m1, nil)
 check(#chan.replaced == 1, "render: own emote message replaced")
@@ -684,7 +684,7 @@ check(#chan.replaced >= 4, "ws: broadcast-fed emote renders on next message")
 -- debounced refresh fires a new profile fetch, cache-busted with ?v=<seq>
 sockets[1].opts.on_text(register_payload({ type = "emote:added", name = "newEmote", _ch = "emotes/42", _seq = 7 }))
 advance(6000)
-local refetched = http_answer("/api/profile/mellen", { profile = { id = 42 } })
+local refetched = http_answer("/api/profile/me_own", { profile = { id = 42 } })
 check(refetched ~= nil, "ws: own-inventory delta (_ch=emotes/<id>) triggers re-fetch")
 local emurl = http_answer("/api/users/42/emotes?v=7", { emotes = {
     { custom_name = "peepoHS", url = "https://cdn.heatsync.org/e/1.webp", width = 112, height = 112, usage_count = 9, hash = "peepoh1" },
@@ -919,7 +919,7 @@ check(#chan.added >= 4, "commands: /hsstatus prints status lines")
 local before_added = #chan.added
 commands["/hsmoments"]({ words = { "/hsmoments", "12" }, channel = chan })
 http_answer("/api/moments", { moments = {
-    { id = "m1", channel = "forsen", rate = 120, baseline = 10, title = "big play" },
+    { id = "m1", channel = "f_one1", rate = 120, baseline = 10, title = "big play" },
 } })
 check(#chan.added >= before_added + 2, "commands: /hsmoments emits header + link line")
 
@@ -927,7 +927,7 @@ before_added = #chan.added
 commands["/hslogs"]({ words = { "/hslogs", "Emily" }, channel = chan })
 -- now async: fetches chatter stats, then emits a stats line + the archive link
 http_answer("/api/chatter/twitch/emily/stats", { totals = { messages = 500, channels = 3, activeDays = 12 },
-    topChannels = { { channel = "forsen", messages = 200 } } })
+    topChannels = { { channel = "f_one1", messages = 200 } } })
 check(#chan.added >= before_added + 1, "commands: /hslogs emits stats + link line")
 
 -- system messages never recurse into render (flag check)
@@ -1108,13 +1108,13 @@ local function elem_has_text(m, want)
     return false
 end
 
-commands["/hsmulti"]({ words = { "/hsmulti", "kick:xqc" }, channel = chan })
-check(last_sent_has("channel:join", "kick", "xqc"), "multichat: /hsmulti kick sends channel:join kick")
+commands["/hsmulti"]({ words = { "/hsmulti", "kick:x_7" }, channel = chan })
+check(last_sent_has("channel:join", "kick", "x_7"), "multichat: /hsmulti kick sends channel:join kick")
 
 local ba = #chan.added
 sock.opts.on_text(register_payload({
     type = "kick-chat-message",
-    data = { platform = "kick", channel = "xqc", id = "k1", username = "viewer1",
+    data = { platform = "kick", channel = "x_7", id = "k1", username = "viewer1",
         displayName = "Viewer1", content = "hello from kick", color = "#53fc18", timestamp = 1730000000000 },
 }))
 check(#chan.added == ba + 1, "multichat: kick live message injected")
@@ -1123,7 +1123,7 @@ check(elem_has_text(chan.added[#chan.added], "[K]"), "multichat: kick message ta
 ba = #chan.added
 sock.opts.on_text(register_payload({
     type = "kick-chat-message",
-    data = { platform = "kick", channel = "xqc", id = "k1", username = "viewer1", content = "dup" },
+    data = { platform = "kick", channel = "x_7", id = "k1", username = "viewer1", content = "dup" },
 }))
 check(#chan.added == ba, "multichat: duplicate kick id deduped")
 
@@ -1131,7 +1131,7 @@ check(#chan.added == ba, "multichat: duplicate kick id deduped")
 ba = #chan.added
 sock.opts.on_text(register_payload({
     type = "kick-chat-message",
-    data = { platform = "kick", channel = "xqc", id = "kem", username = "u", content = "nice [emote:37226:KEKW] play" },
+    data = { platform = "kick", channel = "x_7", id = "kem", username = "u", content = "nice [emote:37226:KEKW] play" },
 }))
 check(#chan.added == ba + 1, "multichat: kick emote message injected")
 do
@@ -1147,10 +1147,10 @@ end
 
 ba = #chan.added
 sock.opts.on_text(register_payload({
-    type = "kick-chat-backfill", channel = "xqc", replay = true,
+    type = "kick-chat-backfill", channel = "x_7", replay = true,
     messages = {
-        { platform = "kick", channel = "xqc", id = "k2", username = "a", content = "one" },
-        { platform = "kick", channel = "xqc", id = "k3", username = "b", content = "two" },
+        { platform = "kick", channel = "x_7", id = "k2", username = "a", content = "one" },
+        { platform = "kick", channel = "x_7", id = "k3", username = "b", content = "two" },
     },
 }))
 check(#chan.added == ba + 2, "multichat: kick backfill injects each")
@@ -1196,11 +1196,11 @@ do
         messages = { { type = "membership", id = "ymb1", user = "Mem", systemMsg = "Mem became a member", text = "hello", timestamp = 1730000000101 } } }))
     check(last_navy() and (chan.added[#chan.added].init.message_text or ""):find("became a member", 1, true), "multichat: youtube membership is a navy row")
     ba = #chan.added
-    sock.opts.on_text(register_payload({ type = "kick-sub-event", channel = "xqc", eventType = "new", username = "subbie", message = "subbie subscribed" }))
+    sock.opts.on_text(register_payload({ type = "kick-sub-event", channel = "x_7", eventType = "new", username = "subbie", message = "subbie subscribed" }))
     check(#chan.added == ba + 1 and last_navy() and (chan.added[#chan.added].init.message_text or ""):find("subscribed", 1, true), "multichat: kick sub event is a navy row")
-    sock.opts.on_text(register_payload({ type = "kick-sub-event", channel = "xqc", eventType = "new", username = "subbie", message = "subbie subscribed" }))
+    sock.opts.on_text(register_payload({ type = "kick-sub-event", channel = "x_7", eventType = "new", username = "subbie", message = "subbie subscribed" }))
     check(#chan.added == ba + 1, "multichat: a replayed kick sub event doesn't repeat")
-    sock.opts.on_text(register_payload({ type = "kick-kicks-event", channel = "xqc", username = "gifty", amount = 100, giftName = "Rage", message = "" }))
+    sock.opts.on_text(register_payload({ type = "kick-kicks-event", channel = "x_7", username = "gifty", amount = 100, giftName = "Rage", message = "" }))
     check(#chan.added == ba + 2 and last_navy() and (chan.added[#chan.added].init.message_text or ""):find("100 KICKs", 1, true), "multichat: kick KICKs gift is a navy row")
     sock.opts.on_text(register_payload({ type = "kick-sub-event", channel = "unlinked", eventType = "new", username = "x", message = "x subscribed" }))
     check(#chan.added == ba + 2, "multichat: a sub event for an unlinked channel is ignored")
@@ -1269,7 +1269,7 @@ end
 ba = #chan.added
 sock.opts.on_text(register_payload({
     type = "kick-chat-message",
-    data = { platform = "kick", channel = "xqc", id = "hs1", username = "hsuser", content = "gg peepoHS well played",
+    data = { platform = "kick", channel = "x_7", id = "hs1", username = "hsuser", content = "gg peepoHS well played",
         hsEmotes = { peepoHS = { url = "https://cdn.heatsync.org/e/hs1.webp", provider = "heatsync" } } },
 }))
 check(#chan.added == ba + 1, "multichat: kick hsEmotes message injected")
@@ -1284,7 +1284,7 @@ end
 ba = #chan.added
 sock.opts.on_text(register_payload({
     type = "kick-chat-message",
-    data = { platform = "kick", channel = "xqc", id = "hs2", username = "hsuser", content = "nsfwEmote here",
+    data = { platform = "kick", channel = "x_7", id = "hs2", username = "hsuser", content = "nsfwEmote here",
         hsEmotes = { nsfwEmote = { url = "https://cdn.heatsync.org/e/hs2.webp", provider = "heatsync", nsfw = true } } },
 }))
 do
@@ -1301,7 +1301,7 @@ do
         local n = #chan.added
         sock.opts.on_text(register_payload({
             type = "kick-chat-message",
-            data = { platform = "kick", channel = "xqc", id = id, username = "hsuser", content = word .. " here",
+            data = { platform = "kick", channel = "x_7", id = id, username = "hsuser", content = word .. " here",
                 hsEmotes = { [word] = { url = "https://cdn.heatsync.org/e/" .. word .. ".webp", provider = "heatsync", cw_cats = cats } } },
         }))
         local m = chan.added[#chan.added]
@@ -1328,7 +1328,7 @@ ba = #chan.added
 local longname = string.rep("x", 150)
 sock.opts.on_text(register_payload({
     type = "kick-chat-message",
-    data = { platform = "kick", channel = "xqc", id = "hs3", username = "hsuser",
+    data = { platform = "kick", channel = "x_7", id = "hs3", username = "hsuser",
         content = "check " .. longname .. " out",
         hsEmotes = { [longname] = { url = "https://cdn.heatsync.org/e/hs3.webp" } } },
 }))
@@ -1342,7 +1342,7 @@ end
 ba = #chan.added
 sock.opts.on_text(register_payload({
     type = "kick-chat-message",
-    data = { platform = "kick", channel = "xqc", id = "hs4", username = "hsuser", content = "insecureWord shown",
+    data = { platform = "kick", channel = "x_7", id = "hs4", username = "hsuser", content = "insecureWord shown",
         hsEmotes = { insecureWord = { url = "http://cdn.heatsync.org/e/hs4.webp" } } },
 }))
 do
@@ -1372,7 +1372,7 @@ legacy_block("blockedHS")
 ba = #chan.added
 sock.opts.on_text(register_payload({
     type = "kick-chat-message",
-    data = { platform = "kick", channel = "xqc", id = "hs6", username = "hsuser", content = "blockedHS here",
+    data = { platform = "kick", channel = "x_7", id = "hs6", username = "hsuser", content = "blockedHS here",
         hsEmotes = { blockedHS = { url = "https://cdn.heatsync.org/e/hs6.webp" } } },
 }))
 do
@@ -1391,7 +1391,7 @@ do
     local ok = pcall(function()
         sock.opts.on_text(register_payload({
             type = "kick-chat-message",
-            data = { platform = "kick", channel = "xqc", id = "hs7", username = "hsuser", content = "peepoHS spam",
+            data = { platform = "kick", channel = "x_7", id = "hs7", username = "hsuser", content = "peepoHS spam",
                 hsEmotes = huge },
         }))
     end)
@@ -1409,7 +1409,7 @@ do
     local function kick(id, user, content, hs)
         sock.opts.on_text(register_payload({
             type = "kick-chat-message",
-            data = { platform = "kick", channel = "xqc", id = id, username = user, content = content, hsEmotes = hs },
+            data = { platform = "kick", channel = "x_7", id = id, username = user, content = content, hsEmotes = hs },
         }))
         return chan.added[#chan.added]
     end
@@ -1429,13 +1429,13 @@ do
     check(not wears_flame(yt("y1", "Viewer", "UCaaa", HS)), "marks yt: a line with an emote map wears no fire")
     check(not wears_flame(yt("y4", "Renamed", "UCaaa", nil)), "marks yt: later lines wear none")
     commands["/hsmulti"]({ words = { "/hsmulti", "off" }, channel = chan })
-    commands["/hsmulti"]({ words = { "/hsmulti", "kick:xqc" }, channel = chan })
+    commands["/hsmulti"]({ words = { "/hsmulti", "kick:x_7" }, channel = chan })
 end
 
 commands["/hsmulti"]({ words = { "/hsmulti", "off" }, channel = chan })
 ba = #chan.added -- after off's confirmation sysmsg (add_system_message also lands in .added)
 sock.opts.on_text(register_payload({
-    type = "kick-chat-message", data = { platform = "kick", channel = "xqc", id = "k9", username = "x", content = "after off" },
+    type = "kick-chat-message", data = { platform = "kick", channel = "x_7", id = "k9", username = "x", content = "after off" },
 }))
 check(#chan.added == ba, "multichat: no injection after /hsmulti off")
 
@@ -1572,8 +1572,8 @@ check(#chan.added == em0 + 1, "hsemotes: menu message emitted")
 check(#picker_links(chan.added[#chan.added]) == 2, "hsemotes: both inventory emotes are click-to-insert images")
 -- recents: an emote used in your OWN message jumps to the front — newEmote has
 -- usage 0 (sorts LAST by usage), so seeing it first proves recents ordering.
-senders.own_login = "mellen"
-local ownuse = fake_msg("mellen", "42", "gg newEmote nice")
+senders.own_login = "me_own"
+local ownuse = fake_msg("me_own", "42", "gg newEmote nice")
 chan.msgs[#chan.msgs + 1] = ownuse
 chan.appended_cb(ownuse, nil)
 check(recents.names()[1] == "newEmote", "recents: own-message emote recorded most-recent")
@@ -1704,8 +1704,8 @@ end
 -- ===== idempotent markers =====
 -- a re-processed message that ALREADY carries one of our marks before the username must not stack it
 -- (the heat bar is a lone-glyph text run the strip recognises; the sub mark's own test is further down)
-senders.own_login = "mellen"
-local ownmsg = fake_msg("mellen", "73266147", "my own message peepoHS")
+senders.own_login = "me_own"
+local ownmsg = fake_msg("me_own", "10000001", "my own message peepoHS")
 chan.msgs[#chan.msgs + 1] = ownmsg
 chan.appended_cb(ownmsg, nil)
 do
@@ -1726,7 +1726,7 @@ check(#chan.added > wa, "fix: /hsfind Kappa (capitalized) returns provider resul
 
 -- fix 2: a message with empty channel_name (injected-style) is NOT rebuilt,
 -- even if it contains a renderable emote (would otherwise false-flame/rebuild)
-local inj = fake_msg("mellen", "1001", "peepoHS should not render here")
+local inj = fake_msg("me_own", "1001", "peepoHS should not render here")
 inj.channel_name = ""
 chan.msgs[#chan.msgs + 1] = inj
 rc = #chan.replaced
@@ -1780,7 +1780,7 @@ end
 local sb = #chan.added
 commands["/hssearch"]({ words = { "/hssearch", "clip" }, channel = chan })
 http_answer("/api/search?q=clip", { results = {
-    { base36_id = "00001o", display_name = "mellen", content = "embedtest clip here", heat = 3 },
+    { base36_id = "00001o", display_name = "me_own", content = "embedtest clip here", heat = 3 },
     { base36_id = "00002x", username = "someone", content = "another one", heat = 0 },
 } })
 check(#chan.added >= sb + 3, "hssearch: header + 2 result lines added")
@@ -1795,11 +1795,11 @@ check(added_text_has("no heatsync posts", #chan.added - sb), "hssearch: empty re
 sb = #chan.added
 commands["/hschat"]({ words = { "/hschat", "kappa", "@someviewer" }, channel = chan })
 http_answer("/api/archive/search", { results = {
-    { message_id = "uuid-1", platform = "twitch", channel = "forsen", username = "someviewer",
+    { message_id = "uuid-1", platform = "twitch", channel = "f_one1", username = "someviewer",
       display_name = "SomeViewer", message = "kappa kappa kappa", timestamp = "2026-07-02T04:42:00.775Z" },
 } })
 check(#chan.added >= sb + 2, "hschat: header + result line added")
-check(added_link_has("/logs/twitch/forsen/2026-07-02?m=uuid-1", 3), "hschat: deep permalink with ?m= message anchor")
+check(added_link_has("/logs/twitch/f_one1/2026-07-02?m=uuid-1", 3), "hschat: deep permalink with ?m= message anchor")
 -- bare query defaults to the current tab (fast, relevant) not a global scan
 sb = #chan.added
 commands["/hschat"]({ words = { "/hschat", "voidterm" }, channel = chan })
@@ -1923,12 +1923,12 @@ sb = #chan.added
 commands["/hsmoments"]({ words = { "/hsmoments", "48h", "kick" }, channel = chan })
 http_answer("/api/moments?limit=30&hours=48", { moments = {
     { id = "ma", platform = "kick", channel = "cageero", rate = 28, baseline = "0.4" },
-    { id = "mb", platform = "twitch", channel = "forsen", rate = 10, baseline = "1" },
-    { id = "mc", platform = "kick", channel = "trainwreck", rate = 5, baseline = "1" },
+    { id = "mb", platform = "twitch", channel = "f_one1", rate = 10, baseline = "1" },
+    { id = "mc", platform = "kick", channel = "t_demo_r_1", rate = 5, baseline = "1" },
 } })
 check(#chan.added == sb + 3, "hsmoments: 48h kick filter → header + 2 kick moments")
 check(added_text_has("kick:#cageero", 3), "hsmoments: platform prefix shown")
-check(not added_text_has("#forsen", 3), "hsmoments: platform filter excludes twitch moment")
+check(not added_text_has("#f_one1", 3), "hsmoments: platform filter excludes twitch moment")
 
 -- /hslogs: top-channels breakdown (up to 3)
 sb = #chan.added
@@ -2140,13 +2140,13 @@ do
     for _, e in ipairs(FX.inventory) do
         invp.emotes[#invp.emotes + 1] = { custom_name = e.name, url = e.url, width = e.width, height = e.height, usage_count = 1 }
     end
-    inventory.refresh("realmellen")
-    http_answer("/api/profile/realmellen", { profile = { id = 999 } })
+    inventory.refresh("realme_own")
+    http_answer("/api/profile/realme_own", { profile = { id = 999 } })
     http_answer("/api/users/999/emotes", invp)
     check(inventory.count() == #FX.inventory, "e2e/real: real inventory loaded (" .. #FX.inventory .. " emotes)")
-    senders.own_login = "realmellen"
+    senders.own_login = "realme_own"
     local own = FX.inventory[4].name -- BirdgeHmm, real 7tv 96x32
-    local m = fake_msg("realmellen", "999", "using " .. own .. " right now")
+    local m = fake_msg("realme_own", "999", "using " .. own .. " right now")
     chan.msgs[#chan.msgs + 1] = m
     chan.appended_cb(m, nil)
     check(has_image_in(chan.replaced[#chan.replaced]),
@@ -2183,8 +2183,8 @@ do
         return false
     end
     check(in_recents("BirdgeHmm"), "recents: a used inventory emote is recorded")
-    inventory.refresh("realmellen")
-    http_answer("/api/profile/realmellen", { profile = { id = 999 } })
+    inventory.refresh("realme_own")
+    http_answer("/api/profile/realme_own", { profile = { id = 999 } })
     http_answer("/api/users/999/emotes", { emotes = { { custom_name = "OnlyThis", url = "https://cdn.7tv.app/emote/0Z/1x.webp", width = 32, height = 32 } } })
     check(not in_recents("BirdgeHmm"), "recents: an emote gone from inventory is filtered out (no dead name)")
 end
@@ -2284,8 +2284,8 @@ do
     local inv = require("inventory")
     local added_iso = "2026-01-01T00:00:00Z"
     local added_ms = n.iso_to_ms(added_iso)
-    inv.refresh("realmellen")
-    http_answer("/api/profile/realmellen", { profile = { id = 999 } })
+    inv.refresh("realme_own")
+    http_answer("/api/profile/realme_own", { profile = { id = 999 } })
     http_answer("/api/users/999/emotes", { emotes = {
         { custom_name = "gateEmoteA", url = "https://cdn.heatsync.org/e/ga.webp", width = 32, height = 32, added_at = added_iso },
     } })
@@ -2293,7 +2293,7 @@ do
         "render gate: precondition — own inventory carries the parsed added_at")
 
     local function post(text, t)
-        local m = fake_msg("realmellen", "999", text)
+        local m = fake_msg("realme_own", "999", text)
         m.server_received_time = t
         chan.msgs[#chan.msgs + 1] = m
         local before = #chan.replaced
@@ -2313,8 +2313,8 @@ do
     local inv = require("inventory")
     local until_iso = "2026-01-01T00:00:00Z"
     local until_ms = n.iso_to_ms(until_iso)
-    inv.refresh("realmellen")
-    http_answer("/api/profile/realmellen", { profile = { id = 999 } })
+    inv.refresh("realme_own")
+    http_answer("/api/profile/realme_own", { profile = { id = 999 } })
     http_answer("/api/users/999/emotes", { emotes = {
         { custom_name = "gateEmoteU", url = "https://cdn.heatsync.org/e/gu.webp", width = 32, height = 32, ["until"] = until_iso },
     } })
@@ -2322,7 +2322,7 @@ do
         "render gate: precondition — own inventory carries the parsed until")
 
     local function post(text, t)
-        local m = fake_msg("realmellen", "999", text)
+        local m = fake_msg("realme_own", "999", text)
         m.server_received_time = t
         chan.msgs[#chan.msgs + 1] = m
         local before = #chan.replaced
@@ -2391,9 +2391,9 @@ do
     -- answer every refresh an earlier test left pending, so the last answer is the one that applies
     local function load_own(rows)
         advance(2000)
-        inv.refresh("realmellen")
+        inv.refresh("realme_own")
         for _ = 1, 20 do
-            local a = http_answer("/api/profile/realmellen", { profile = { id = 999 } })
+            local a = http_answer("/api/profile/realme_own", { profile = { id = 999 } })
             local b = http_answer("/api/users/999/emotes", { emotes = rows })
             if not a and not b then break end
         end
@@ -2405,7 +2405,7 @@ do
         row("stubOwnGore", { cw_cats = { "gore" } }),
         row("stubOwnOk"),
     })
-    local els = elements_of("hi stubOwnLewd and stubOwnGore and stubOwnOk", "realmellen", "999")
+    local els = elements_of("hi stubOwnLewd and stubOwnGore and stubOwnOk", "realme_own", "999")
     local lewd = find(els, function(e) return e.text == "[sexual]" end)
     local gore = find(els, function(e) return e.text == "[gore]" end)
     check(lewd and lewd.type == "text" and lewd.color == "#ff00ff", "stub: own flagged emote draws [sexual] in magenta")
@@ -2423,7 +2423,7 @@ do
     check(inv.count() == 1, "stub: inventory.count counts only emotes you can use (got " .. tostring(n_before) .. ")")
 
     -- a stub is not a name to hide behind: the plain word without any emote reads as text
-    check(elements_of("stubOwnLewdX plain", "realmellen", "999") == nil, "stub: a near-miss word is still just text")
+    check(elements_of("stubOwnLewdX plain", "realme_own", "999") == nil, "stub: a near-miss word is still just text")
 
     -- a live broadcast from another chatter
     senders.feed_broadcast("stubfriend", "stubBcast", row("stubBcast", { cw_cats = { "drugs" } }))
@@ -2434,7 +2434,7 @@ do
     -- the category on: the picture comes back
     cw.set_shown({ sexual = true })
     load_own({ row("stubOwnLewd", { cw_cats = { "sexual" } }) })
-    local on = elements_of("stubOwnLewd", "realmellen", "999")
+    local on = elements_of("stubOwnLewd", "realme_own", "999")
     check(find(on, function(e) return e.type == "scaling-image" end) and not find(on, function(e) return e.text == "[sexual]" end),
         "stub: switching the category on draws the picture instead")
     cw.set_shown({})
@@ -2909,7 +2909,7 @@ do
 
     -- a tooltip suffix that ISN'T " · heatsync" (kick/youtube emotes, or any
     -- other element) never yields a block/unblock action either
-    local subH2 = fire(fake_msg("menuuser123", "9001", "x"), { message_element = { type = "scaling-image", tooltip = "shroud · kick" } }).submenus["heatsync"]
+    local subH2 = fire(fake_msg("menuuser123", "9001", "x"), { message_element = { type = "scaling-image", tooltip = "sh_01 · kick" } }).submenus["heatsync"]
     check(not has_action_matching(subH2.actions, "block"), "menu: a non-heatsync tooltip suffix yields no block action")
 
     -- older-build fallback: the tooltip suffix alone still identifies our emote
@@ -4587,7 +4587,7 @@ do
         check(#chan.replaced == rc, "e2e/real: real heat response (all under threshold) → no bar, no rebuild")
         -- real card response renders
         a0 = #chan.added
-        commands["/hscard"]({ words = { "/hscard", "xqc" }, channel = chan })
+        commands["/hscard"]({ words = { "/hscard", "x_7" }, channel = chan })
         answer_all("/api/card", function() return RL.card end)
         local seg = {}
         for i = a0 + 1, #chan.added do
@@ -4595,7 +4595,7 @@ do
             seg[#seg + 1] = type(m) == "string" and m or table.concat(el_texts(m), " ")
         end
         local s = table.concat(seg, "\n")
-        check(s:find("xQc", 1, true) and s:find("339 msgs archived", 1, true) and s:find("first seen 2026-06-09 in #xqc", 1, true),
+        check(s:find("x_7", 1, true) and s:find("339 msgs archived", 1, true) and s:find("first seen 2026-06-09 in #x_7", 1, true),
             "e2e/real: the real /api/card response renders name + archive line (degraded followage omitted)")
         -- real history rows backfill a real-shaped kick source
         commands["/hsmulti"]({ words = { "/hsmulti", "kick:somekickchan" }, channel = chan })
@@ -4956,10 +4956,10 @@ do
     local store = require("store")
     local mention = require("mention")
     local m = mention.matches
-    check(m("hey mellen", "mellen") and m("MELLEN!", "mellen") and m("@Mellen hi", "mellen") and m("yo (mellen)", "mellen"), "mentions: whole word, any case, @ optional")
-    check(not m("mellenx", "mellen") and not m("xmellen", "mellen") and not m("a_mellen", "mellen") and not m("mellen_", "mellen") and not m("mellen9", "mellen"), "mentions: embedded in a longer word is not a mention")
-    check(m("mellenx mellen", "mellen"), "mentions: a later whole-word hit counts after an embedded miss")
-    check(not m("", "mellen") and not m("hi", "") and not m("hi", "Bad Name") and not m("hi", string.rep("a", 40)), "mentions: empty / invalid login never matches")
+    check(m("hey me_own", "me_own") and m("ME_OWN!", "me_own") and m("@Me_own hi", "me_own") and m("yo (me_own)", "me_own"), "mentions: whole word, any case, @ optional")
+    check(not m("me_ownx", "me_own") and not m("xme_own", "me_own") and not m("a_me_own", "me_own") and not m("me_own_", "me_own") and not m("me_own9", "me_own"), "mentions: embedded in a longer word is not a mention")
+    check(m("me_ownx me_own", "me_own"), "mentions: a later whole-word hit counts after an embedded miss")
+    check(not m("", "me_own") and not m("hi", "") and not m("hi", "Bad Name") and not m("hi", string.rep("a", 40)), "mentions: empty / invalid login never matches")
     check(not m(nil, "a") and not m(42, "a") and not m({}, "a") and not m("a", nil) and not m("a", {}), "mentions: fuzz — non-string inputs are a plain no")
 
     local function ws_up()
@@ -4972,7 +4972,7 @@ do
         return sockets[#sockets]
     end
     local own_before = senders.own_login
-    senders.own_login = "mellen" -- earlier sections switch the stub account; pin it here
+    senders.own_login = "me_own" -- earlier sections switch the stub account; pin it here
     local mc = fake_channel("mentchan")
     channels[#channels + 1] = mc
     render.discover()
@@ -4986,19 +4986,19 @@ do
         return mc.added[n + 1]
     end
     check(store.mentions_enabled() == true, "mentions: ON by default")
-    local hit = kick("mn1", "kk", "hey @Mellen you there")
+    local hit = kick("mn1", "kk", "hey @Me_own you there")
     check(hit and hit.init.highlight_color == mention.COLOR and (hit.init.flags & c2.MessageFlag.Highlighted) ~= 0, "mentions: merged kick line mentioning you is highlighted")
-    local miss = kick("mn2", "kk", "hello mellenfans")
+    local miss = kick("mn2", "kk", "hello me_ownfans")
     check(miss and miss.init.flags == nil and miss.init.highlight_color == nil, "mentions: no mention → built exactly as before (no flags, no color)")
-    local own = kick("mn3", "Mellen", "talking about mellen")
+    local own = kick("mn3", "Me_own", "talking about me_own")
     check(own and own.init.flags == nil, "mentions: your own line never highlights")
-    local rep = kick("mn4", "kk", "agreed", { replyTo = { username = "Mellen", content = "x", messageId = "z" } })
+    local rep = kick("mn4", "kk", "agreed", { replyTo = { username = "Me_own", content = "x", messageId = "z" } })
     check(rep and rep.init.highlight_color == mention.COLOR, "mentions: a kick reply aimed at you highlights")
     local bad1 = kick("mn5", "kk", "agreed", { replyTo = "garbage" })
     local bad2 = kick("mn6", "kk", "agreed", { replyTo = { username = 42 } })
     check(bad1 and bad2 and bad1.init.flags == nil and bad2.init.flags == nil, "mentions: malformed replyTo is ignored, line still delivered")
     commands["/hsmentions"]({ words = { "/hsmentions", "off" }, channel = mc })
-    local off = kick("mn7", "kk", "yo mellen")
+    local off = kick("mn7", "kk", "yo me_own")
     check(not store.mentions_enabled() and off and off.init.flags == nil, "mentions: /hsmentions off → plain line")
     commands["/hsmentions"]({ words = { "/hsmentions" }, channel = mc })
     check(tostring(mc.added[#mc.added]):find("mention highlights is off", 1, true) ~= nil, "mentions: bare /hsmentions reports state")
@@ -5006,7 +5006,7 @@ do
     -- signed out / account gone: no highlight, no error
     local saved = senders.own_login
     senders.own_login = nil
-    local anon = kick("mn8", "kk", "yo mellen")
+    local anon = kick("mn8", "kk", "yo me_own")
     senders.own_login = saved
     check(anon and anon.init.flags == nil, "mentions: no signed-in login → no highlight")
     -- a rebuild keeps the highlight (render copies flags + color)
@@ -5092,7 +5092,7 @@ do
     local store = require("store")
     local mutes = require("mutes")
     local own_before = senders.own_login
-    senders.own_login = "mellen"
+    senders.own_login = "me_own"
     local ch = fake_channel("mutechan")
     channels[#channels + 1] = ch
     render.discover()
@@ -5152,7 +5152,7 @@ do
         { username = "BadUser", platform = "twitch", since_iso = "2026-01-01T00:00:00.000Z" },
         { username = "scoped", platform = "kick" },
         { username = "everywhere" },
-        { username = "mellen", platform = "twitch" },
+        { username = "me_own", platform = "twitch" },
     } })
     advance(200) -- coalesced? back-pass runs straight from the lookup callback
     local reps = {}
@@ -5173,7 +5173,7 @@ do
     check(#ch.replaced == rc + 1 and collapsed(ch.replaced[#ch.replaced]), "mutes: a later line from a muted chatter collapses as it arrives")
     send("gooduser", "still fine")
     check(#ch.replaced == rc + 1, "mutes: a non-muted chatter is never rebuilt")
-    send("mellen", "i am in the list")
+    send("me_own", "i am in the list")
     check(#ch.replaced == rc + 1 or not collapsed(ch.replaced[#ch.replaced]), "mutes: your own line is never collapsed")
     do
         -- platform scoping: a kick-only mute does not touch a twitch chatter of the same name
@@ -5197,7 +5197,7 @@ do
     end
     -- a muted line that carried a mention highlight loses it
     do
-        local hl = send("baduser", "hey mellen", { highlight_color = "#7f7f3f49", flags = c2.MessageFlag.Highlighted })
+        local hl = send("baduser", "hey me_own", { highlight_color = "#7f7f3f49", flags = c2.MessageFlag.Highlighted })
         local new = ch.replaced[#ch.replaced].new.init
         check(new.highlight_color == nil and (new.flags & c2.MessageFlag.Highlighted) == 0, "mutes: a collapsed line drops its highlight")
     end
@@ -5810,7 +5810,7 @@ do
     local TOKEN2 = "hscli_ROTATEDTOKEN0123456789abcdef"
     local DAY = 86400 * 1000
     local own_before = senders.own_login
-    senders.own_login = "mellen"
+    senders.own_login = "me_own"
     local function iso(ms) return host_os.date("!%Y-%m-%dT%H:%M:%S", math.floor(ms / 1000)) .. ".000Z" end
     net.note_wall(1761825602000)
     local function wall() return net.wall_ms() end
@@ -5875,7 +5875,7 @@ do
         advance(3100)
         http_answer("/api/cli/pair/poll", { status = "approved", token = TOKEN, expires_at = iso(exp_ms or (wall() + 30 * DAY)),
             scopes = scopes or { "account", "chat" } })
-        http_answer("/api/cli/me", { user = { id = 5, username = "mellen", display_name = "Mellen" } })
+        http_answer("/api/cli/me", { user = { id = 5, username = "me_own", display_name = "Me_own" } })
         settle()
     end
     local function logged_out()
@@ -5902,7 +5902,7 @@ do
     check(says("note on bob: likes cats"), "signed-out notes: shown back")
     check(require("localnotes").get("bob") == "likes cats" and (net.read_data("notes.txt") or ""):find("bob\tlikes cats", 1, true) ~= nil,
         "signed-out notes: kept in notes.txt")
-    reset_out(); run("/hsnote mellen hi")
+    reset_out(); run("/hsnote me_own hi")
     check(says("not yourself"), "signed-out notes: no note on yourself")
     reset_out(); run("/hsnote bob -")
     check(says("note on bob cleared") and require("localnotes").get("bob") == nil, "signed-out notes: '-' clears")
@@ -6038,9 +6038,9 @@ do
     check(account.logged_in(), "pairing: approved → logged in")
     local me = find_req("/api/cli/me")
     check(me and me.headers.Authorization == "Bearer " .. TOKEN, "pairing: /me is asked with the new token as a Bearer header")
-    http_answer("/api/cli/me", { user = { id = 5, username = "mellen", display_name = "Mellen" } })
+    http_answer("/api/cli/me", { user = { id = 5, username = "me_own", display_name = "Me_own" } })
     settle()
-    check(says("logged in as Mellen · account chat"), "pairing: prints 'logged in as <name> · <scopes>'")
+    check(says("logged in as Me_own · account chat"), "pairing: prints 'logged in as <name> · <scopes>'")
     advance(60000)
     check(find_req("/pair/poll") == nil, "pairing: polling stops once approved (the token is handed out once)")
     check(account.has_scope("account") and account.has_scope("chat") and not account.has_scope("mod"), "account: scopes parsed")
@@ -6051,7 +6051,7 @@ do
     do
         local ok_old = account.logged_in()
         account.load() -- a restart reads the same file back
-        check(ok_old and account.logged_in() and account.name() == "Mellen", "account: a saved login is restored from the data file")
+        check(ok_old and account.logged_in() and account.name() == "Me_own", "account: a saved login is restored from the data file")
         settle(); clear_cli()
     end
 
@@ -6060,7 +6060,7 @@ do
         reset_out()
         run("/hsstatus")
         local blob = texts()
-        check(blob:find("account: logged in as Mellen · account chat", 1, true) and blob:find("expires ", 1, true), "status: shows login, scopes and expiry date")
+        check(blob:find("account: logged in as Me_own · account chat", 1, true) and blob:find("expires ", 1, true), "status: shows login, scopes and expiry date")
         check(not blob:find("SECRETTOKEN", 1, true) and not blob:find("hscli_", 1, true), "status: never shows the token")
         -- a chat line that happens to contain a token is redacted by /hsdump's log
         local m = fake_msg("dumper", "1", "oops " .. TOKEN)
@@ -6118,8 +6118,8 @@ do
     run("/hsnote bob " .. string.rep("x", 2001))
     check(says("too long") and find_req("/api/cli/user-notes") == nil, "notes: over 2000 chars is refused locally")
     reset_out()
-    run("/hsnote mellen hi")
-    check(says("not yourself") and find_req("/api/profile/mellen") == nil, "notes: no note on yourself")
+    run("/hsnote me_own hi")
+    check(says("not yourself") and find_req("/api/profile/me_own") == nil, "notes: no note on yourself")
     reset_out()
     run("/hsnote bad!name x")
     check(says("usage: /hsnote"), "notes: a bad name shows usage")
@@ -6237,7 +6237,7 @@ do
         local g = find_req("/api/cli/mutes")
         check(g and g.method == "GET", "mutes: a successful change re-pulls the list")
         http_answer("/api/cli/mutes", { mutes = { { username = "Bob", platform = "twitch" }, { username = "kk", platform = "kick" },
-            { username = "mellen" }, { username = "old", expires_at = iso(wall() - DAY) }, { username = "later", expires_at = iso(wall() + DAY) } }, v = 3 })
+            { username = "me_own" }, { username = "old", expires_at = iso(wall() - DAY) }, { username = "later", expires_at = iso(wall() + DAY) } }, v = 3 })
         check(mutes.account_count() >= 4 and mutes.enabled(), "mutes: pulled list applied (expired entries skipped), enabled with community off")
         check(changed == 1, "mutes: the change re-runs open channels")
         local reps = {}
@@ -6250,12 +6250,12 @@ do
         check(#mch.replaced == n + 1 and mcollapsed(mch.replaced[#mch.replaced]), "mutes: a later line collapses as it arrives")
         msend("old", "x"); msend("alice", "y")
         check(#mch.replaced == n + 1, "mutes: expired mute and non-muted chatters untouched")
-        msend("mellen", "my own line")
+        msend("me_own", "my own line")
         check(#mch.replaced == n + 1, "mutes: your own line is never collapsed, even if the list names you")
         -- v unchanged + same list → no re-run
         clear_cli(); sync.pull_mutes(false)
         http_answer("/api/cli/mutes", { mutes = { { username = "Bob", platform = "twitch" }, { username = "kk", platform = "kick" },
-            { username = "mellen" }, { username = "old", expires_at = iso(wall() - DAY) }, { username = "later", expires_at = iso(wall() + DAY) } }, v = 3 })
+            { username = "me_own" }, { username = "old", expires_at = iso(wall() - DAY) }, { username = "later", expires_at = iso(wall() + DAY) } }, v = 3 })
         check(changed == 1, "mutes: same v and same list → nothing re-applied")
         -- community mutes stay off: no community lookup was ever queued
         advance(4100)
@@ -6312,7 +6312,7 @@ do
     run("/hsmutelist")
     http_answer("/api/cli/mutes", { mutes = {}, v = 3 })
     check(says("nobody muted"), "mutes: an empty list says so")
-    reset_out(); run("/hsmute mellen"); check(says("can't mute yourself") and find_req("/api/cli/mutes") == nil, "mutes: you can't mute yourself")
+    reset_out(); run("/hsmute me_own"); check(says("can't mute yourself") and find_req("/api/cli/mutes") == nil, "mutes: you can't mute yourself")
     reset_out(); run("/hsmute bob kick"); do
         local r = find_req("/api/cli/mutes")
         check(r and r.payload:find('"platform":"kick"', 1, true), "mutes: platform argument is sent")
@@ -6342,7 +6342,7 @@ do
         local mention_ = require("mention")
         reset_out(); run("/hsnoping bob")
         check(says("usage: /hsnoping") and find_req("/api/cli/ping-ignores") == nil, "nopings: a platform is needed, nothing is sent")
-        reset_out(); run("/hsnoping mellen kick")
+        reset_out(); run("/hsnoping me_own kick")
         check(says("can't no-ping yourself") and find_req("/api/cli/ping-ignores") == nil, "nopings: not yourself")
         reset_out(); run("/hsnoping Bob kick")
         do
@@ -6354,11 +6354,11 @@ do
             check(says("your account didn't take it") and says("full") and nopings.is("kick", "bob"), "nopings: a full account list is said, the local entry stays")
         end
         -- the highlight on a merged line is what it can stop
-        senders.own_login = "mellen"
-        check(mention_.fields("hey mellen look", "bob", nil, "youtube", {}) ~= nil, "nopings: the same chatter on another platform still pings")
-        check(mention_.fields("hey mellen look", "bob", nil, "kick", {}) == nil, "nopings: a no-pinged chatter's line never gets the mention look")
-        check(mention_.fields("hey mellen look", "BOB", nil, "kick", {}) == nil, "nopings: the name is compared in lowercase")
-        check(mention_.fields("hey mellen look", "alice", nil, "kick", {}) ~= nil, "nopings: everyone else still pings")
+        senders.own_login = "me_own"
+        check(mention_.fields("hey me_own look", "bob", nil, "youtube", {}) ~= nil, "nopings: the same chatter on another platform still pings")
+        check(mention_.fields("hey me_own look", "bob", nil, "kick", {}) == nil, "nopings: a no-pinged chatter's line never gets the mention look")
+        check(mention_.fields("hey me_own look", "BOB", nil, "kick", {}) == nil, "nopings: the name is compared in lowercase")
+        check(mention_.fields("hey me_own look", "alice", nil, "kick", {}) ~= nil, "nopings: everyone else still pings")
         -- the account's list is read, never written to disk
         sync.pull_nopings()
         http_answer("/api/cli/ping-ignores", { ignores = { { username = "acctperson", platform = "youtube" }, { username = "bad name!", platform = "kick" }, { username = "x", platform = "nope" } } })
@@ -6431,7 +6431,7 @@ do
         check(store.is_hash_blocked("hashZZ") and not store.is_hash_blocked("hashOTHER") and select(2, sync.counts()) == 1, "blocks: pull merges the account's hashes (junk skipped)")
         local rc = #ch.replaced
         local function say_emote(word)
-            local m = fake_msg("mellen", "42", "hello " .. word .. " there")
+            local m = fake_msg("me_own", "42", "hello " .. word .. " there")
             m.channel_name = "acctchan"
             ch.msgs[#ch.msgs + 1] = m
             ch.appended_cb(m, nil)
@@ -6504,8 +6504,8 @@ do
         check(hl(kick("mr7", "kk", "mysrc please")), "rules: a channel-scoped rule matches the source channel")
         check(hl(kick("mr8", "kk", "CaseSens")) and not hl(kick("mr9", "kk", "casesens")), "rules: case_sensitive is honoured")
         check(not hl(kick("mr10", "kk", "yt-only")), "rules: a youtube-only rule skips kick lines")
-        check(not hl(kick("mr11", "mellen", "hydra")), "rules: your own lines never highlight")
-        check(hl(kick("mr12", "kk", "hello mellen")), "rules: the login match still works alongside rules")
+        check(not hl(kick("mr11", "me_own", "hydra")), "rules: your own lines never highlight")
+        check(hl(kick("mr12", "kk", "hello me_own")), "rules: the login match still works alongside rules")
         commands["/hsmentions"]({ words = { "/hsmentions", "off" }, channel = mc })
         check(not hl(kick("mr13", "kk", "hydra")), "rules: /hsmentions off turns rules off too")
         commands["/hsmentions"]({ words = { "/hsmentions", "on" }, channel = mc })
@@ -6668,31 +6668,31 @@ do
         local r = find_req("/api/cli/own-name")
         check(r and r.method == "GET" and r.headers.Authorization == "Bearer " .. TOKEN, "named: GET /api/cli/own-name with the token")
         http_answer("/api/cli/own-name", { state = "done", on = true, unread = 2, seen = 0, hits = {
-            hit(1, "Bob", "xqc", "hey mellen you there", "twitch", 300000),
-            hit(2, "zed", "kickroom", "mellen!!", "kick", 7200000, "https://evil.example/x"),
+            hit(1, "Bob", "x_7", "hey me_own you there", "twitch", 300000),
+            hit(2, "zed", "kickroom", "me_own!!", "kick", 7200000, "https://evil.example/x"),
             { id = 3, platform = "youtube", channel = "ytroom", username = "yy", snippet = "snip", matched_at = iso(wall() - 172800000),
-                url = "https://heatsync.org/logs/ytroom", row = { message = "the stored words mellen" } },
+                url = "https://heatsync.org/logs/ytroom", row = { message = "the stored words me_own" } },
             { id = 4, platform = "nope", channel = "x", username = "q", snippet = "dropped", matched_at = iso(wall()) },
             "junk", 7, {},
         } })
         check(says("3 said your name · 2 new"), "named: the header counts the lines it can place and the new ones")
-        check(says("5m Bob in twitch#xqc: hey mellen you there"), "named: a line shows its age, sender, room and words")
-        check(says("2h zed in kick#kickroom: mellen!!") and says("2d yy in yt#ytroom: the stored words mellen"),
+        check(says("5m Bob in twitch#x_7: hey me_own you there"), "named: a line shows its age, sender, room and words")
+        check(says("2h zed in kick#kickroom: me_own!!") and says("2d yy in yt#ytroom: the stored words me_own"),
             "named: age in hours and days, youtube as yt, the stored line's words beat the snippet")
         local u = urls()
-        check(#u == 2 and u[1] == "https://heatsync.org/logs/xqc" and u[2] == "https://heatsync.org/logs/ytroom",
+        check(#u == 2 and u[1] == "https://heatsync.org/logs/x_7" and u[2] == "https://heatsync.org/logs/ytroom",
             "named: a line is a link to the site's log, a url on another host is not linked")
         local seenreq = find_req("/api/cli/own-name/seen")
         check(seenreq and seenreq.method == "POST" and seenreq.payload == "{}" and seenreq.headers.Authorization == "Bearer " .. TOKEN,
             "named: opening a list with new lines marks it seen (empty body)")
         http_answer("/api/cli/own-name/seen", { ok = true })
         reset_out(); run("/hsnamed")
-        http_answer("/api/cli/own-name", { state = "done", on = true, unread = 0, seen = 1, hits = { hit(1, "Bob", "xqc", "hi mellen") } })
+        http_answer("/api/cli/own-name", { state = "done", on = true, unread = 0, seen = 1, hits = { hit(1, "Bob", "x_7", "hi me_own") } })
         check(says("1 said your name · newest first") and find_req("/api/cli/own-name/seen") == nil, "named: nothing new, nothing marked seen")
         local many = {}
-        for i = 1, 20 do many[i] = hit(i, "u" .. i, "room", "mellen " .. i) end
+        for i = 1, 20 do many[i] = hit(i, "u" .. i, "room", "me_own " .. i) end
         reset_out(); run("/hsnamed"); http_answer("/api/cli/own-name", { state = "done", unread = 20, hits = many })
-        check(says("20 said your name · 20 new") and says("… +8 more") and not says("mellen 13"), "named: twelve lines are printed, the rest counted")
+        check(says("20 said your name · 20 new") and says("… +8 more") and not says("me_own 13"), "named: twelve lines are printed, the rest counted")
         for state, frag in pairs({ off = "switched off", ["no-name"] = "no twitch, kick or youtube name", ["setting-up"] = "setting up" }) do
             reset_out(); run("/hsnamed"); http_answer("/api/cli/own-name", { state = state, hits = {}, unread = 0 })
             check(says(frag) and find_req("/api/cli/own-name/seen") == nil, "named: state " .. state .. " says what to do")
@@ -6822,7 +6822,7 @@ do
         pair_login({ "account" })
         reset_out()
         run("/hslogin", true)
-        check(says("already logged in as Mellen") and find_req("/pair/start") == nil, "pairing: /hslogin while logged in doesn't start a second pairing")
+        check(says("already logged in as Me_own") and find_req("/pair/start") == nil, "pairing: /hslogin while logged in doesn't start a second pairing")
         logged_out()
     end
 
@@ -6830,7 +6830,7 @@ do
     do
         local function reinstall(exp_ms, first_ms)
             logged_out()
-            check(account.install(TOKEN, iso(exp_ms), { "account", "chat" }, first_ms, "Mellen", 5), "rotate: setup install")
+            check(account.install(TOKEN, iso(exp_ms), { "account", "chat" }, first_ms, "Me_own", 5), "rotate: setup install")
             clear_cli()
         end
         local base = wall()
@@ -7000,7 +7000,7 @@ do
         http_answer("/api/cli/pair/start", { device_code = "dev-code-1", user_code = "ABCD-EFGH", verification_uri = "https://heatsync.org/cli", expires_in = 300, interval = 3 })
         advance(3100)
         http_answer("/api/cli/pair/poll", { status = "approved", token = TOKEN, expires_at = iso(wall() + 30 * DAY), scopes = { "account", "chat" } })
-        http_answer("/api/cli/me", { user = { id = 5, username = "mellen", display_name = "Mellen" } })
+        http_answer("/api/cli/me", { user = { id = 5, username = "me_own", display_name = "Me_own" } })
         settle()
         local r = find_req("/api/cli/follow/555")
         check(r and r.method == "POST" and r.headers.Authorization == "Bearer " .. TOKEN, "move: the follow is POSTed to the account first")
@@ -7131,9 +7131,9 @@ end
 -- ===== /hslayout: share-link grammar parity + command =====
 do
     local layout = require("layout")
-    local t = layout.parse("t:xqc,k:xqc+t:asmongold+junk+k:Trainwreck-s+t:xqc,k:xqc")
-    check(#t == 3 and t[1].twitch == "xqc" and t[1].kick == "xqc" and t[3].kick == "trainwreck-s", "layout: parse drops junk + dupes, lowercases")
-    check(layout.build(t) == "t:xqc,k:xqc+t:asmongold+k:trainwreck-s", "layout: build canonical")
+    local t = layout.parse("t:x_7,k:x_7+t:a_strm_01+junk+k:T_demo_r_1-s+t:x_7,k:x_7")
+    check(#t == 3 and t[1].twitch == "x_7" and t[1].kick == "x_7" and t[3].kick == "t_demo_r_1-s", "layout: parse drops junk + dupes, lowercases")
+    check(layout.build(t) == "t:x_7,k:x_7+t:a_strm_01+k:t_demo_r_1-s", "layout: build canonical")
     check(#layout.parse(string.rep("t:a+", 20)) == 1, "layout: dedupes")
     local many = {}
     for i = 1, 12 do many[i] = "t:a" .. i end
@@ -7142,8 +7142,8 @@ do
     check(#layout.parse(nil) == 0 and #layout.parse("") == 0 and #layout.parse("::,+,") == 0, "layout: total on junk")
     check(#layout.parse("t:" .. string.rep("a", 31)) == 0, "layout: name over 30 dropped")
     local uc = "UC" .. string.rep("aB_-", 5) .. "xy"
-    local y = layout.parse("y:" .. uc .. "+y:@LofiGirl")
-    check(y[1].youtube == uc and y[2].youtube == "lofigirl", "layout: UC id keeps case, handle lowers + strips @")
+    local y = layout.parse("y:" .. uc .. "+y:@L_stRm_1")
+    check(y[1].youtube == uc and y[2].youtube == "l_strm_1", "layout: UC id keeps case, handle lowers + strips @")
     check(layout.extract("https://heatsync.org/m/t:a,k:b?x=1#f") == "t:a,k:b" and layout.extract("t:a") == "t:a", "layout: extract url/bare")
     check(layout.url({}) == nil and layout.url({ { twitch = "a", youtube = "z" } }) == "https://heatsync.org/m/t:a,y:z", "layout: url")
 

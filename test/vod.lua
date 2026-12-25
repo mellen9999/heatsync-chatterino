@@ -8,14 +8,14 @@ local function run(check, lane)
     check(vod.offset("3s1h") == nil and vod.offset("1:2:3:4") == nil and vod.offset("") == nil, "vod: bad times refused")
     local id, at = vod.vod_ref("https://www.twitch.tv/videos/123?t=1m")
     check(id == "123" and at == 60 and vod.vod_ref("v9") == "9", "vod: a link and an id name a vod")
-    check(vod.vod_ref("https://evil.example/videos/1") == nil and vod.vod_ref("twitch.tv/forsen") == nil,
+    check(vod.vod_ref("https://evil.example/videos/1") == nil and vod.vod_ref("twitch.tv/f_one1") == nil,
         "vod: other links are not a vod")
 
     local start = 1798000200000
     check(vod.bucket_iso(start):match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d[05]Z$") ~= nil, "vod: a bucket is a five-minute mark")
     check(vod.parse_bucket({ v = 1, unavailable = true, lines = {} }) == nil, "vod: unreadable is not empty")
 
-    local r = vod.new({ id = "1", channel = "forsen", start = start, duration = 3600000 }, 10)
+    local r = vod.new({ id = "1", channel = "f_one1", start = start, duration = 3600000 }, 10)
     local ask = vod.tick(r, 0)
     check(ask[1] == start, "vod: asks for the bucket under the clock")
     vod.landed(r, start, vod.parse_bucket({ v = 1, saved = { day = true }, events = {
@@ -48,17 +48,17 @@ local function run(check, lane)
         return nil
     end
     commands["/hsvod"]({ words = { "/hsvod", "https://www.twitch.tv/videos/42" }, channel = chan })
-    check(http.answer("/api/twitch/vod/42", { channel_login = "forsen", created_at = "2026-12-22T10:00:00Z",
+    check(http.answer("/api/twitch/vod/42", { channel_login = "f_one1", created_at = "2026-12-22T10:00:00Z",
         duration_seconds = 3600, type = "archive" }) ~= nil, "vod: the facts come from heatsync's helix proxy")
-    check(http.answer("/api/channel/forsen/emotes?platform=twitch", { emotes = {
-        { name = "forsenE", url = "https://cdn.betterttv.net/emote/x/1x", provider = "bttv" },
+    check(http.answer("/api/channel/f_one1/emotes?platform=twitch", { emotes = {
+        { name = "f_one1E", url = "https://cdn.betterttv.net/emote/x/1x", provider = "bttv" },
     } }) ~= nil, "vod: the channel's emotes are asked")
     local t0 = 1797933600000 -- 2026-12-22T10:00:00Z
-    check(http.answer("/api/replay/twitch/forsen/2026-12-22T10:00Z", { v = 1, saved = { day = true }, events = {},
-        lines = { { t0 + 200, "bob", "Bob", nil, {}, "hello forsenE", nil, nil, 0, "z" } } }) ~= nil,
+    check(http.answer("/api/replay/twitch/f_one1/2026-12-22T10:00Z", { v = 1, saved = { day = true }, events = {},
+        lines = { { t0 + 200, "bob", "Bob", nil, {}, "hello f_one1E", nil, nil, 0, "z" } } }) ~= nil,
         "vod: lines come from the replay buckets")
     advance(1000)
-    local line = said("hello forsenE")
+    local line = said("hello f_one1E")
     check(line ~= nil, "vod: the line is replayed into the split in time")
     local stamp, picture
     for _, e in ipairs(line and line.init.elements or {}) do
