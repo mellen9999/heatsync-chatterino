@@ -166,7 +166,7 @@ local function run(check, lane)
     check(#got == 2 and text_of(got[1]):find("somechannel hype train started (level 3)", 1, true) ~= nil and text_of(got[2]):find("somechannel hype train ended at level 5", 1, true) ~= nil,
         "events: a hype train's start and end each draw a row")
     check(got[1] and got[1].highlight_color == brand.fills.olive, "events: a hype train is an olive row (stream event)")
-    check(store.hype_enabled() == true, "events: hype rows are on by default (me_own's call 12-20)")
+    check(store.hype_enabled() == true, "events: hype rows are on by default (owner's call 12-20)")
     n = #chan.added
     lane.frame({ type = "stream:hype-start", platform = "twitch", channel = "SomeChannel", level = "x" })
     check(#rows_since(n) == 1 and text_of(rows_since(n)[1]):find("(level 1)", 1, true), "events: a hype level that is no number reads as level 1")
