@@ -103,7 +103,7 @@ local function apply_rows(rows, login)
     end
     M.map = new_map
     rebuild_index(entries)
-    net.log_info("loaded " .. tostring(count) .. " emotes for " .. login)
+    net.log_info("loaded " .. tostring(count) .. " emotes")
     if M.on_change then pcall(M.on_change) end
 end
 
@@ -136,7 +136,7 @@ function M.refresh(login, v, cb)
     end
     refreshing = true
     last_refresh_ts = net.now()
-    net.log_info("refreshing inventory for " .. login)
+    net.log_info("refreshing inventory")
 
     -- one answer per refresh, never a throw out of a net callback
     local function report(count, reason)
@@ -174,8 +174,7 @@ function M.refresh(login, v, cb)
         local prof = type(data.profile) == "table" and data.profile or nil
         local uid = prof and prof.id
         if not is_real_numeric_id(uid) then
-            net.log_warn("no heatsync emotes yet for " .. login ..
-                " (profile id missing or shadow). sign in at heatsync.org once.")
+            net.log_warn("no heatsync emotes yet (profile id missing or shadow). sign in at heatsync.org once.")
             report(nil, "no heatsync emotes yet for " .. login .. " — sign in at heatsync.org once")
             done()
             return

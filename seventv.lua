@@ -107,7 +107,7 @@ function M.search_all(q, cb)
     local url = net.ORIGIN .. "/api/emote-search?q=" .. net.percent_encode(q)
     net.get_json(url, 8000, function(payload, err)
         if not payload or (type(payload.merged) ~= "table" and type(payload.results) ~= "table") then
-            net.log_warn("emote search failed for '" .. q .. "': " .. tostring(err))
+            net.log_warn("emote search failed: " .. tostring(err))
             -- third arg: the request itself failed, which is not "no results"
             cb({}, false, err or "bad response"); return
         end

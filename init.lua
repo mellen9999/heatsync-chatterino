@@ -97,7 +97,7 @@ local function login_and_refresh_tick()
     local login = current_login_safe()
     if not login then return end
     if login ~= last_login then
-        net.log_info("account switched to " .. login .. "; refreshing inventory")
+        net.log_info("account switched; refreshing inventory")
         last_full_refresh_ts = net.now()
         adopt_login(login)
         return
@@ -129,7 +129,7 @@ local function piggyback_tick()
     local login = current_login_safe()
     if not login then return end
     if login ~= last_login then
-        net.log_info("account switched to " .. login .. "; refreshing inventory")
+        net.log_info("account switched; refreshing inventory")
         adopt_login(login)
         return
     end
@@ -330,7 +330,7 @@ local function try_auto_multichat(channel)
         if not (tab and tab:is_valid()) then return end
         if type(p.kick_username) == "string" and p.kick_username ~= "" then
             if multichat.link(channel, "kick", p.kick_username, true) then
-                net.log_info("auto-multichat: linked kick:" .. p.kick_username .. " → #" .. channel)
+                net.log_info("auto-multichat: linked a kick chat")
             end
         end
         if type(p.youtube_username) == "string" and p.youtube_username ~= "" then
