@@ -422,14 +422,6 @@ function M.kick_request(verb, url, body, token, cb)
     request_core(method, url, { payload = payload, bearer = token, prefix = KICK_PREFIX, empty_ok = true, raw = true, timeout = 10000 }, cb)
 end
 
--- a form post with no token header (a login ended at kick: the token rides in the form, like kick's own docs).
--- cb(data, err, status): any 2xx counts, whatever the body says.
-function M.post_form(url, form, cb)
-    local method = nil
-    pcall(function() method = c2.HTTPMethod.Post end)
-    request_core(method, url, { payload = form, content_type = "application/x-www-form-urlencoded", empty_ok = true, raw = true, timeout = 10000 }, cb)
-end
-
 function M.get_json(url, timeout_ms, cb)
     request_json(c2.HTTPMethod.Get, url, timeout_ms, nil, cb)
 end

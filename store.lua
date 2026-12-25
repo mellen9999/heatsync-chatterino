@@ -153,9 +153,6 @@ function M.add_hash_block(h) if type(h) == "string" then hash_blocked[h] = true 
 function M.remove_hash_block(h) if type(h) == "string" then hash_blocked[h] = nil end end
 function M.is_hash_blocked(h) return h ~= nil and hash_blocked[h] == true end
 
--- read-only view for the completion hot path (iterate/index, never mutate)
-function M.hash_blocked_set() return hash_blocked end
-
 -- drops a legacy by-name entry (the only name-keyed removal left)
 function M.unblock(name)
     if not blocked[name] then return false end
@@ -170,13 +167,6 @@ function M.blocklist()
     for h, n in pairs(local_hash) do names[#names + 1] = n .. " (" .. string.sub(h, 1, 8) .. ")" end
     table.sort(names)
     return names
-end
-
--- read-only view of the blocked set for the completion HOT PATH — no array
--- alloc + no table.sort per keystroke (which blocklist() does). callers iterate
--- with pairs() for membership and must NOT mutate the returned table.
-function M.blocked_set()
-    return blocked
 end
 
 -- ----- content categories (default: every one hidden; see cw.lua) -----
