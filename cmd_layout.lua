@@ -54,7 +54,7 @@ function M.register()
         end
         local tabs = layout.parse(layout.extract(arg))
         if #tabs == 0 then
-            u.sysmsg(ctx, "no valid tabs in that link · looks like /m/t:xqc,k:xqc+t:asmongold")
+            u.sysmsg(ctx, "no valid tabs in that link · looks like /m/t:streamer_one,k:streamer_one+t:streamer_two")
             return
         end
         u.sysmsg(ctx, "layout: " .. #tabs .. " tab(s) · click each to open it")
